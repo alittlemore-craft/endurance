@@ -40,6 +40,8 @@ client and server for multiplayer. Find the gear in the
 ## Credits
 
 Endurance is released under [GPL-3.0-or-later](https://www.gnu.org/licenses/gpl-3.0.html).
+Tictim's [Paragliders](https://www.curseforge.com/minecraft/mc-mods/paragliders)
+inspired Endurance's stamina system and paragliders.
 Hook recycling, loot, enchantment definitions and the fragile-block tag adapt
 MIT-licensed content from [Yori3o's Grappling Hooks](https://modrinth.com/mod/yori3os-grappling-hooks).
 See the [hook provenance and credits](https://github.com/alittlemore-craft/endurance/blob/main/src/main/resources/META-INF/licenses/HOOK-CONTENT.md).
