@@ -1,0 +1,17 @@
+{
+  "type": "minecraft:blasting",
+  "category": "misc",
+  "cookingtime": 100,
+  "experience": 0.1,
+  "ingredient": [
+    {
+      "item": "endurance:gold_grappling_hook"
+    },
+    {
+      "item": "endurance:gold_hook_head"
+    }
+  ],
+  "result": {
+    "id": "minecraft:gold_nugget"
+  }
+}

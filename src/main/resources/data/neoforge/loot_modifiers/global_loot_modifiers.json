@@ -1,0 +1,15 @@
+{
+  "replace": false,
+  "entries": [
+    "endurance:abandoned_mineshaft",
+    "endurance:bastion_other",
+    "endurance:bastion_treasure",
+    "endurance:end_city_treasure",
+    "endurance:intersection_barrel",
+    "endurance:jungle_temple",
+    "endurance:ruined_portal",
+    "endurance:simple_dungeon",
+    "endurance:spawn_bonus_chest",
+    "endurance:village_weaponsmith"
+  ]
+}

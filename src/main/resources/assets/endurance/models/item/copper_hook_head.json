@@ -1,0 +1,31 @@
+{
+  "loader": "neoforge:separate_transforms",
+  "gui_light": "front",
+  "base": {
+    "parent": "minecraft:item/generated",
+    "textures": {
+      "layer0": "endurance:item/copper_hook_head"
+    }
+  },
+  "textures": {
+    "layer0": "endurance:item/copper_hook_head",
+    "particle": "#layer0"
+  },
+  "perspectives": {
+    "firstperson_righthand": {
+      "parent": "endurance:item/equipment/held/copper_hook_head"
+    },
+    "firstperson_lefthand": {
+      "parent": "endurance:item/equipment/held/copper_hook_head"
+    },
+    "thirdperson_righthand": {
+      "parent": "endurance:item/equipment/held/copper_hook_head"
+    },
+    "thirdperson_lefthand": {
+      "parent": "endurance:item/equipment/held/copper_hook_head"
+    },
+    "none": {
+      "parent": "endurance:item/equipment/held/copper_hook_head"
+    }
+  }
+}

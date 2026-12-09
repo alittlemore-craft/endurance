@@ -1,0 +1,19 @@
+{
+  "required": true,
+  "minVersion": "0.8",
+  "package": "io.github.alittlemorecraft.endurance.hook.mixin",
+  "compatibilityLevel": "JAVA_21",
+  "mixins": [
+    "HookServerConnectionMixin",
+    "HookServerTravelMixin"
+  ],
+  "client": [
+    "HookFirstPersonPoseMixin",
+    "HookItemRenderMixin",
+    "HookPlayerPoseMixin",
+    "HookPlayerTravelMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}

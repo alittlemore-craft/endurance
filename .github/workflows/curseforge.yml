@@ -1,0 +1,36 @@
+name: Submit released mod to CurseForge
+
+'on':
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Published GitHub release version (MAJOR.MINOR.PATCH)
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: curseforge-release
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    if: ${{ github.ref == 'refs/heads/main' && vars.CURSEFORGE_ENABLED == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: curseforge
+    steps:
+      # actions/checkout v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Verify and submit the published GitHub JAR
+        run: make release-curseforge
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_VERSION: ${{ inputs.version }}
+          CURSEFORGE_ENABLED: ${{ vars.CURSEFORGE_ENABLED }}
+          CURSEFORGE_PROJECT_ID: ${{ vars.CURSEFORGE_PROJECT_ID }}
+          CURSEFORGE_TOKEN: ${{ secrets.CURSEFORGE_TOKEN }}

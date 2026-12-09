@@ -1,0 +1,16 @@
+{
+  "type": "minecraft:smithing_transform",
+  "template": {
+    "item": "endurance:woven_glider_canopy"
+  },
+  "base": {
+    "item": "endurance:basic_glider"
+  },
+  "addition": {
+    "tag": "c:rods/wooden"
+  },
+  "result": {
+    "id": "endurance:woven_glider",
+    "count": 1
+  }
+}

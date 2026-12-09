@@ -1,0 +1,16 @@
+{
+  "type": "minecraft:smithing_transform",
+  "template": {
+    "item": "minecraft:netherite_upgrade_smithing_template"
+  },
+  "base": {
+    "item": "endurance:diamond_grappling_hook"
+  },
+  "addition": {
+    "item": "endurance:netherite_hook_head"
+  },
+  "result": {
+    "count": 1,
+    "id": "endurance:netherite_grappling_hook"
+  }
+}
