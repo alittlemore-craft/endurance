@@ -17,6 +17,9 @@ config = "endurance.movement.mixins.json"
 config = "endurance.hooks.mixins.json"
 
 [[mixins]]
+config = "endurance.punchy.mixins.json"
+
+[[mixins]]
 config = "endurance.simulated.mixins.json"
 
 [[dependencies.${mod_id}]]

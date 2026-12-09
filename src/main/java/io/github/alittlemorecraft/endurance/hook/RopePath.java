@@ -34,6 +34,17 @@ final class RopePath {
     return true;
   }
 
+  boolean canReachFrom(
+      HookGeometry geometry,
+      Level level,
+      CollisionContext context,
+      Vec3 start,
+      Vec3 end,
+      double limit) {
+    RopePath check = copy();
+    return check.trace(geometry, level, context, start, end) && check.distance(start, end) <= limit;
+  }
+
   static List<Vec3> visualRoute(
       HookGeometry geometry,
       Player player,

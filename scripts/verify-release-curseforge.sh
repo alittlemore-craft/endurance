@@ -73,7 +73,7 @@ jq -e '. == {
   changelogType: "markdown",
   gameVersionNames: ["1.21.1", "NeoForge", "Client", "Server"],
   releaseType: "release",
-  isMarkedForManualRelease: true
+  isMarkedForManualRelease: false
 }' metadata.json >/dev/null
 
 case "$FIXTURE_CASE" in
@@ -129,7 +129,7 @@ check wrong-source 1 "$metadata_read" 'does not identify the expected mod and ve
 check checksum 1 "$release_download" 'does not match its SHA-256'
 check no-neoforge 1 "$release_download" 'does not identify a NeoForge version'
 check missing-changelog 1 "$release_download" 'GitHub release notes are required'
-check new 0 "$upload_version" 'Submitted CurseForge file 7890 for moderation and manual release.'
+check new 0 "$upload_version" 'Submitted CurseForge file 7890 for automatic release after moderation.'
 check upload-rejected 1 "$upload_version" 'Check the CurseForge Author Dashboard before uploading again.'
 check upload-timeout 1 "$upload_version" 'Check the CurseForge Author Dashboard before uploading again.'
 check invalid-id 1 "$upload_version" 'Check the CurseForge Author Dashboard before uploading again.'

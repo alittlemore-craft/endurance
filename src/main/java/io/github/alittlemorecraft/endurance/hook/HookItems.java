@@ -43,9 +43,11 @@ public final class HookItems {
   }
 
   public static ItemStack head(ItemStack stack) {
-    return stack.getItem() instanceof HookItem hook
-        ? new ItemStack(HEADS.get(hook.material()).get())
-        : ItemStack.EMPTY;
+    return stack.getItem() instanceof HookItem hook ? new ItemStack(head(hook)) : ItemStack.EMPTY;
+  }
+
+  static Item head(HookItem hook) {
+    return HEADS.get(hook.material()).get();
   }
 
   private static DeferredItem<HookItem> registerMaterial(Material material) {

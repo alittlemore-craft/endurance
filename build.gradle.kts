@@ -23,6 +23,8 @@ repositories {
       includeModule("maven.modrinth", "create")
       includeModule("maven.modrinth", "create-aeronautics")
       includeModule("maven.modrinth", "sable")
+      includeModule("maven.modrinth", "entity-model-features")
+      includeModule("maven.modrinth", "entitytexturefeatures")
     }
   }
 }
@@ -53,6 +55,8 @@ dependencies {
   optionalProviders("maven.modrinth:sable:fg9dTRz9")
   compileOnly("maven.modrinth:create:UjX6dr61") { isTransitive = false }
   compileOnly("maven.modrinth:sable:fg9dTRz9") { isTransitive = false }
+  compileOnly("maven.modrinth:entity-model-features:197m3VoU") { isTransitive = false }
+  compileOnly("maven.modrinth:entitytexturefeatures:lwNx1nD1") { isTransitive = false }
   compileOnly(
     files(fileTree(providerLibraries) { include("*.jar") }).builtBy(extractProviderLibraries),
   )
@@ -97,6 +101,7 @@ val movementTests =
   mapOf(
       "ropePathTest" to "hook.RopePathTest",
       "hookVisualTrackTest" to "hook.HookVisualTrackTest",
+      "hookSocketProjectionTest" to "hook.HookSocketProjectionTest",
       "hookSwingTest" to "hook.HookSwingTest",
       "staminaReserveTest" to "movement.StaminaReserveTest",
       "gliderDescentTest" to "movement.glider.GliderDescentTest",

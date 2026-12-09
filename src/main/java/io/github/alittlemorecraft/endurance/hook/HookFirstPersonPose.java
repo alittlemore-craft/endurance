@@ -1,7 +1,9 @@
 package io.github.alittlemorecraft.endurance.hook;
 
 import com.mojang.blaze3d.vertex.PoseStack;
+import io.github.alittlemorecraft.endurance.compat.EmfHookPose;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.model.PlayerModel;
 import net.minecraft.client.model.geom.ModelPart;
 import net.minecraft.client.model.geom.PartPose;
 import net.minecraft.client.player.AbstractClientPlayer;
@@ -15,11 +17,26 @@ import net.minecraft.world.entity.HumanoidArm;
 import net.minecraft.world.entity.player.PlayerModelPart;
 import net.minecraft.world.item.ItemDisplayContext;
 import net.minecraft.world.item.ItemStack;
+import net.neoforged.fml.ModList;
 import org.joml.Quaternionf;
 import org.joml.Vector3f;
 
 public final class HookFirstPersonPose {
   private HookFirstPersonPose() {}
+
+  public static boolean usesNativeHand(AbstractClientPlayer player, InteractionHand hand) {
+    ItemStack stack = player.getItemInHand(hand);
+    if (!(stack.getItem() instanceof HookItem)) return false;
+    if (HookClient.deployed(player, stack)) return true;
+    var hanging = HookHangingPose.sample(player, 0);
+    return hanging != null && hanging.arm() == arm(player, hand);
+  }
+
+  private static HumanoidArm arm(AbstractClientPlayer player, InteractionHand hand) {
+    return hand == InteractionHand.MAIN_HAND
+        ? player.getMainArm()
+        : player.getMainArm().getOpposite();
+  }
 
   public static void raise(
       AbstractClientPlayer player,
@@ -31,8 +48,7 @@ public final class HookFirstPersonPose {
       int light) {
     if (!(stack.getItem() instanceof HookItem) || player.getItemInHand(hand) != stack) return;
     var hanging = HookHangingPose.sample(player, partialTick);
-    HumanoidArm arm =
-        hand == InteractionHand.MAIN_HAND ? player.getMainArm() : player.getMainArm().getOpposite();
+    HumanoidArm arm = arm(player, hand);
     if (hanging == null || hanging.arm() != arm) return;
 
     Minecraft game = Minecraft.getInstance();
@@ -72,7 +88,7 @@ public final class HookFirstPersonPose {
     matrices.translate(-palmCenter / 16, -9.4F / 16, -1.35F / 16);
     try {
       draw(
-          right ? model.rightArm : model.leftArm,
+          armPart(model, right ? "right_arm" : "left_arm", right ? model.rightArm : model.leftArm),
           matrices,
           buffers,
           RenderType.entitySolid(skin.texture()),
@@ -80,7 +96,10 @@ public final class HookFirstPersonPose {
       var sleeve = right ? PlayerModelPart.RIGHT_SLEEVE : PlayerModelPart.LEFT_SLEEVE;
       if (player.isModelPartShown(sleeve)) {
         draw(
-            right ? model.rightSleeve : model.leftSleeve,
+            armPart(
+                model,
+                right ? "right_sleeve" : "left_sleeve",
+                right ? model.rightSleeve : model.leftSleeve),
             matrices,
             buffers,
             RenderType.entityTranslucent(skin.texture()),
@@ -92,6 +111,14 @@ public final class HookFirstPersonPose {
     // Turn the shaft across the palm while keeping its contact point fixed.
     var tilt = new Quaternionf().rotationX((float) Math.toRadians(-43 * weight));
     matrices.rotateAround(tilt, grip.x, grip.y, grip.z);
+  }
+
+  private static ModelPart armPart(PlayerModel<?> model, String name, ModelPart fallback) {
+    if (ModList.get().isLoaded("entity_model_features")
+        && ModList.get().isLoaded("entity_texture_features")) {
+      return EmfHookPose.firstPersonPart(model, name, fallback);
+    }
+    return fallback;
   }
 
   private static void draw(

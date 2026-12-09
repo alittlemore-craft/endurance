@@ -44,8 +44,8 @@ that environment.
 
 - Variable `MODRINTH_PROJECT_ID` contains the project's eight-character ID.
 - Secret `MODRINTH_TOKEN` contains a Modrinth personal access token belonging
-  to a member who can upload versions. Give it `PROJECT_READ`, `VERSION_READ`
-  and `VERSION_CREATE` so CI can check the draft and upload the version.
+  to a member who can upload versions and submit the project for review. Give it
+  `PROJECT_READ`, `PROJECT_WRITE`, `VERSION_READ` and `VERSION_CREATE`.
 
 Set the repository's `MODRINTH_ENABLED` to `true` and dispatch the workflow
 with the published GitHub release version.
@@ -53,10 +53,10 @@ with the published GitHub release version.
 The workflow uses [Modrinth API v2](https://api.modrinth.com/docs?api=v2).
 It verifies the released GitHub JAR's SHA-256 and checks the primary file's
 SHA-512 in the version response. The uploaded version is listed and supports
-both client and server. Verify the first version's compatibility and the
-project listing before submitting for moderation. A repeat dispatch accepts
-the same listed version and file and rejects a conflicting or draft version.
-GitHub publication runs independently.
+both client and server. The workflow submits a draft project for public release
+after moderation. Complete the listing and disclosures before dispatching.
+A repeat dispatch accepts the same listed version and file and rejects
+a conflicting or draft version. GitHub publication runs independently.
 
 ## CurseForge setup
 
@@ -81,11 +81,10 @@ including files awaiting moderation. Dispatch **Submit released mod to
 CurseForge** from `main` with the published GitHub release version.
 
 The job uses the [CurseForge Upload API](https://support.curseforge.com/support/solutions/articles/9000197321-curseforge-upload-api).
-It verifies the released JAR against the GitHub SHA-256, uploads it with the
-GitHub release notes and marks it for manual release. The API returns the
-CurseForge file ID. Check that file in the dashboard for the expected
-Minecraft version, NeoForge and both environments. After moderation and
-approval, release the file in the dashboard, download it and compare its
+It verifies the released JAR against the GitHub SHA-256 and uploads it with the
+GitHub release notes for automatic release after moderation. The API returns
+the CurseForge file ID. Check that file for the expected Minecraft version,
+NeoForge and both environments. Once public, download it and compare its
 SHA-256 with the GitHub checksum before updating a pack pin.
 
 If the request fails or the response lacks a file ID, look for the file in

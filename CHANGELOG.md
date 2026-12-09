@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.1.1
+
+- The chain stays attached to the grip when you swap hands with a deployed hook.
+- Chain links near the grip keep their normal size in first person with Iris shaders.
+- A hook that catches just as a wrapped chain goes taut can arrest the player's fall.
+- With Punchy 3.0, the deployed hook shows its grip and chain in first person.
+  The arm holding the hook rises while you hang.
+- With Punchy 3.0, only the hands on the control bar are visible in first person while gliding.
+- The third-person hanging pose works with Entity Model Features 3.3.12 and
+  Entity Texture Features 7.2.6, including with Fresh Animations for players.
+
 ## 0.1.0
 
 - Share one stamina reserve across sprinting, swimming, climbing and traversal gear.

@@ -91,18 +91,16 @@ public final class SharedStamina {
   }
 
   private static double delta(ServerPlayer player, Activity activity) {
-    if (activity.rate > 0) {
-      return adjusted(activity.rate, player.getAttributeValue(StaminaReserve.RECOVERY) - 1);
-    }
-    if (activity.rate == 0 || player.isCreative()) return 0;
-    double baseCost =
+    double rate =
         switch (activity) {
-          case RUNNING -> StaminaConfig.SPRINT.get();
-          case SWIMMING -> StaminaConfig.SWIM.get();
-          case CLIMBING -> StaminaConfig.CLIMB.get();
-          default -> -activity.rate;
+          case RUNNING -> -StaminaConfig.SPRINT.get();
+          case SWIMMING -> -StaminaConfig.SWIM.get();
+          case CLIMBING -> -StaminaConfig.CLIMB.get();
+          default -> activity.rate;
         };
-    return -exertionCost(player, baseCost, activity.efficiency);
+    if (rate > 0) return adjusted(rate, player.getAttributeValue(StaminaReserve.RECOVERY) - 1);
+    if (rate == 0 || player.isCreative()) return 0;
+    return -exertionCost(player, -rate, activity.efficiency);
   }
 
   static double exertionCost(
@@ -260,10 +258,10 @@ public final class SharedStamina {
   private enum Activity {
     SUPPORTED(20, 0, null),
     UNSUPPORTED(0, 0, null),
-    RUNNING(-5, 10, StaminaReserve.RUNNING_EFFICIENCY),
-    SWIMMING(-6, 10, StaminaReserve.SWIMMING_EFFICIENCY),
+    RUNNING(0, 10, StaminaReserve.RUNNING_EFFICIENCY),
+    SWIMMING(0, 10, StaminaReserve.SWIMMING_EFFICIENCY),
     WADING(-3, 10, null),
-    CLIMBING(-3, 10, null),
+    CLIMBING(0, 10, null),
     HOOK(-3, 10, null),
     HANDLE(-3, 10, null),
     ZIPLINE(-0.5, 10, null),

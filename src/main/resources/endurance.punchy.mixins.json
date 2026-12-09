@@ -1,0 +1,11 @@
+{
+  "required": true,
+  "minVersion": "0.8",
+  "package": "io.github.alittlemorecraft.endurance.compat.mixin.punchy",
+  "plugin": "io.github.alittlemorecraft.endurance.compat.PunchyMixins",
+  "compatibilityLevel": "JAVA_21",
+  "client": ["PunchyHookHandMixin", "PunchyArmRendererMixin"],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}

@@ -13,6 +13,7 @@ public final class RopePathTest {
 
   public static void main(String[] args) {
     plateauKeepsBothEdgesUntilPathOpens();
+    lateContactCanReachFromBeforeTheFallStep();
     floatingBlocksKeepTheOverheadRouteAsTheHeadDrops(0);
     floatingBlocksKeepTheOverheadRouteAsTheHeadDrops(0.6);
     straighteningMustClearTheOtherBlock();
@@ -51,6 +52,32 @@ public final class RopePathTest {
         path.trace(plateau, null, null, first, far.add(0, 1, 0)),
         "Chain remains valid after both ends rise");
     require(path.points(far.add(0, 1, 0)).size() == 1, "Bends leave the chain as it clears");
+  }
+
+  private static void lateContactCanReachFromBeforeTheFallStep() {
+    var path = new RopePath();
+    var plateau = new TestGeometry(new AABB(0, -4, -3, 5, 0, 4));
+    Vec3 launch = new Vec3(-10.5, 3.5, 0.5);
+    Vec3 beyond = new Vec3(5.227, 1, 0.5);
+    Vec3 before = new Vec3(-10.5, -17.672, 0.5);
+    Vec3 after = new Vec3(-10.5, -18.096, 0.5);
+    Vec3 contact = new Vec3(5.025, -0.190, 0.5);
+    double limit = 26.13;
+    require(path.trace(plateau, null, null, launch, beyond), "Head clears the plateau");
+    require(path.trace(plateau, null, null, after, contact), "Contact has a route over the edges");
+    var points = path.points(contact);
+    require(points.size() == 3, "Both plateau edges carry the chain");
+    require(
+        path.distance(after, contact) > limit, "The end-of-step fall puts contact out of reach");
+    require(
+        path.canReachFrom(plateau, null, null, before, contact, limit),
+        "The catch was within reach earlier in the fall step");
+    require(
+        !path.canReachFrom(plateau, null, null, after, contact, limit),
+        "An out-of-range throw still cannot catch");
+    require(
+        points.equals(path.points(contact)),
+        "Checking the earlier position preserves the live route");
   }
 
   private static void floatingBlocksKeepTheOverheadRouteAsTheHeadDrops(double lateralOffset) {

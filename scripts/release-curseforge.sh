@@ -34,7 +34,7 @@ jq -ce --arg version "$version" --arg name "$mod_name" --arg game "$minecraft" '
     changelogType: "markdown",
     gameVersionNames: [$game, "NeoForge", "Client", "Server"],
     releaseType: "release",
-    isMarkedForManualRelease: true
+    isMarkedForManualRelease: false
   }' release.json > metadata.json || fail "GitHub release notes are required for the CurseForge changelog."
 
 curl --disable --fail --silent --show-error --proto '=https' --max-time 180 \
@@ -43,4 +43,4 @@ curl --disable --fail --silent --show-error --proto '=https' --max-time 180 \
   > response.json || fail "Cannot confirm CurseForge upload. Check the CurseForge Author Dashboard before uploading again."
 file_id=$(jq -ser 'select(length == 1) | .[0].id | select(type == "number" and . > 0 and . == floor)' response.json 2>/dev/null) \
   || fail "CurseForge returned no valid file ID. Check the CurseForge Author Dashboard before uploading again."
-printf 'Submitted CurseForge file %s for moderation and manual release.\n' "$file_id"
+printf 'Submitted CurseForge file %s for automatic release after moderation.\n' "$file_id"

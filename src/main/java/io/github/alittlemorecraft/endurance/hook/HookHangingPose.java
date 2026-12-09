@@ -26,19 +26,24 @@ public final class HookHangingPose {
 
   public static @Nullable ArmPose sample(AbstractClientPlayer player, float partialTick) {
     State state = STATES.get(player);
-    var snapshot = HookClient.anchoredSnapshot(player);
-    if (snapshot == null && state == null) return null;
-    InteractionHand hand = snapshot != null ? snapshot.hand() : state.hand;
-    if (!(player.getItemInHand(hand).getItem() instanceof HookItem)) return null;
+    var frame = HookClient.anchoredFrame(player);
+    if (frame == null && state == null) return null;
+    InteractionHand hand = frame != null ? HookClient.visualHand(player, frame) : state.hand;
+    var held = player.getItemInHand(hand);
+    if (!(held.getItem() instanceof HookItem hook)
+        || (frame == null ? state.hook != hook : !HookClient.deployed(player, held))) {
+      STATES.remove(player);
+      return null;
+    }
     if (nativeAction(player, hand)) {
       STATES.remove(player);
       return null;
     }
 
-    Vec3 target = snapshot == null ? null : suspension(player, snapshot);
+    Vec3 target = frame == null ? null : suspension(player, frame.snapshot());
     if (state == null) {
       if (target == null) return null;
-      state = new State(hand, player.tickCount - 1, target);
+      state = new State(hand, hook, player.tickCount - 1, target);
       STATES.put(player, state);
     }
     if (state.tick != player.tickCount) {
@@ -129,14 +134,16 @@ public final class HookHangingPose {
 
   private static final class State {
     private InteractionHand hand;
+    private final HookItem hook;
     private int tick;
     private float previousWeight;
     private float weight;
     private Vec3 previousReach;
     private Vec3 reach;
 
-    private State(InteractionHand hand, int tick, Vec3 reach) {
+    private State(InteractionHand hand, HookItem hook, int tick, Vec3 reach) {
       this.hand = hand;
+      this.hook = hook;
       this.tick = tick;
       this.previousReach = reach;
       this.reach = reach;

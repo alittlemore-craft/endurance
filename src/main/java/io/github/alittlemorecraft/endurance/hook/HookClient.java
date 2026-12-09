@@ -4,6 +4,7 @@ import com.mojang.blaze3d.platform.InputConstants;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
+import io.github.alittlemorecraft.endurance.compat.EmfHookPose;
 import java.util.HashMap;
 import java.util.Map;
 import javax.annotation.Nullable;
@@ -28,6 +29,7 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.SubscribeEvent;
+import net.neoforged.fml.ModList;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.fml.event.lifecycle.FMLClientSetupEvent;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
@@ -57,10 +59,12 @@ public final class HookClient {
   private static final Map<Integer, Vec3> PLAYER_SOCKETS = new HashMap<>();
   private static final Matrix4f WORLD_VIEW = new Matrix4f();
   private static final Matrix4f WORLD_PROJECTION = new Matrix4f();
-  private static final Vector4f HANDLE_SOCKET = new Vector4f(0.5F, 9.8F / 16, 0.5F, 1);
+  // Start inside the top plate so the chain meets the mesh at grazing view angles.
+  private static final Vector4f HANDLE_SOCKET = new Vector4f(0.5F, 9.2F / 16, 0.5F, 1);
   private static final RenderType LINK_TYPE =
       RenderType.entityCutoutNoCull(
           ResourceLocation.withDefaultNamespace("textures/misc/white.png"));
+  private static final int HAND_SWAP_VISUAL_TICKS = 4;
   private static final double LINK_SPACING = 0.14;
   private static final double[] AXIAL = {0.085, 0.055, -0.055, -0.085, -0.055, 0.055};
   private static final double[] SIDE = {0, 0.035, 0.035, 0, -0.035, -0.035};
@@ -86,6 +90,10 @@ public final class HookClient {
   public static void properties(FMLClientSetupEvent event) {
     event.enqueueWork(
         () -> {
+          if (ModList.get().isLoaded("entity_model_features")
+              && ModList.get().isLoaded("entity_texture_features")) {
+            EmfHookPose.install();
+          }
           for (HookItem hook : HookItems.hooks()) {
             ItemProperties.register(
                 hook,
@@ -101,7 +109,7 @@ public final class HookClient {
     HookLocalTravel.accept(snapshot);
     if (snapshot.points().isEmpty()) {
       FRAMES.remove(snapshot.owner());
-      if (handSocket != null && handSocket.frame.snapshot.owner() == snapshot.owner()) {
+      if (handSocket != null && handSocket.owner() == snapshot.owner()) {
         handSocket = null;
       }
       return;
@@ -112,7 +120,11 @@ public final class HookClient {
         previous == null
             ? HookVisualTrack.start(snapshot.points(), snapshot.velocity(), now)
             : previous.motion.receive(snapshot.points(), snapshot.velocity(), now);
-    FRAMES.put(snapshot.owner(), new Frame(snapshot, motion, tick));
+    long handSwapTick = -1;
+    if (previous != null) {
+      handSwapTick = previous.snapshot.hand() == snapshot.hand() ? previous.handSwapTick : tick;
+    }
+    FRAMES.put(snapshot.owner(), new Frame(snapshot, motion, tick, handSwapTick));
   }
 
   public static boolean deployed(LivingEntity entity) {
@@ -121,12 +133,44 @@ public final class HookClient {
 
   public static boolean deployed(LivingEntity entity, ItemStack stack) {
     Frame frame = entity.level() == level ? FRAMES.get(entity.getId()) : null;
-    return frame != null && entity.getItemInHand(frame.snapshot.hand()) == stack;
+    return frame != null
+        && matchesHead(frame.snapshot, stack)
+        && entity.getItemInHand(visualHand(entity, frame)) == stack;
   }
 
-  static @Nullable HookNetwork.Snapshot anchoredSnapshot(Player player) {
+  static InteractionHand visualHand(LivingEntity entity, Frame frame) {
+    InteractionHand hand = frame.snapshot.hand();
+    if (!recentSwap(frame) || matchesHead(frame.snapshot, entity.getItemInHand(hand))) return hand;
+    // A swap snapshot can arrive before the inventory update.
+    InteractionHand other =
+        hand == InteractionHand.MAIN_HAND ? InteractionHand.OFF_HAND : InteractionHand.MAIN_HAND;
+    return matchesHead(frame.snapshot, entity.getItemInHand(other)) ? other : hand;
+  }
+
+  public static ItemStack firstPersonStack(Player player, InteractionHand hand, ItemStack shown) {
     Frame frame = player.level() == level ? FRAMES.get(player.getId()) : null;
-    return frame != null && frame.snapshot.anchored() ? frame.snapshot : null;
+    if (frame == null) return shown;
+    ItemStack held = player.getItemInHand(hand);
+    if (hand == visualHand(player, frame) && matchesHead(frame.snapshot, held)) return held;
+    // A departing grip must not turn back into an assembled hook in the equip animation.
+    return recentSwap(frame) && hand != frame.snapshot.hand() && matchesHead(frame.snapshot, shown)
+        ? held
+        : shown;
+  }
+
+  private static boolean recentSwap(Frame frame) {
+    return frame.handSwapTick >= 0 && tick - frame.handSwapTick <= HAND_SWAP_VISUAL_TICKS;
+  }
+
+  private static boolean matchesHead(HookNetwork.Snapshot snapshot, ItemStack stack) {
+    return !stack.isEmpty()
+        && stack.getItem() instanceof HookItem hook
+        && snapshot.head().equals(BuiltInRegistries.ITEM.getKey(HookItems.head(hook)));
+  }
+
+  static @Nullable Frame anchoredFrame(Player player) {
+    Frame frame = player.level() == level ? FRAMES.get(player.getId()) : null;
+    return frame != null && frame.snapshot.anchored() ? frame : null;
   }
 
   @SubscribeEvent
@@ -209,13 +253,15 @@ public final class HookClient {
     if (context.firstPerson()) {
       Player player = Minecraft.getInstance().player;
       if (player == null || !deployed(player, stack)) return;
-      Vector4f clip =
-          new Matrix4f(RenderSystem.getProjectionMatrix())
-              .mul(RenderSystem.getModelViewMatrix())
+      Vector4f socket =
+          new Matrix4f(RenderSystem.getModelViewMatrix())
               .mul(pose.last().pose())
               .transform(new Vector4f(HANDLE_SOCKET));
-      if (clip.isFinite() && clip.w > 0) {
-        handSocket = new HandSocket(FRAMES.get(player.getId()), clip, tick);
+      Vector4f clip = RenderSystem.getProjectionMatrix().transform(new Vector4f(socket));
+      float depth = -socket.z / socket.w;
+      if (clip.isFinite() && clip.w > 0 && Float.isFinite(depth) && depth > 0) {
+        var frame = FRAMES.get(player.getId());
+        handSocket = new HandSocket(player.getId(), visualHand(player, frame), clip, depth, tick);
       }
     } else if (renderingOwner != null
         && (context == ItemDisplayContext.THIRD_PERSON_LEFT_HAND
@@ -258,7 +304,7 @@ public final class HookClient {
     long now = System.nanoTime();
     for (Frame frame : FRAMES.values()) {
       if (!(level.getEntity(frame.snapshot.owner()) instanceof Player player)) continue;
-      Vec3 grip = grip(minecraft, camera, player, frame.snapshot.hand(), partial);
+      Vec3 grip = grip(minecraft, camera, player, visualHand(player, frame), partial);
       var pose = frame.motion.sample(now);
       Vec3 head = pose.path().getLast();
       Vec3 direction = pose.heading();
@@ -270,7 +316,7 @@ public final class HookClient {
       Vec3 previous = route.getFirst();
       for (int index = 1; index < route.size(); index++) {
         Vec3 endpoint = route.get(index);
-        drawLinks(vertices, stack.last(), previous, endpoint, view);
+        drawLinks(vertices, stack.last(), previous, endpoint, view, index == 1);
         previous = endpoint;
       }
       buffers.endBatch(LINK_TYPE);
@@ -303,17 +349,13 @@ public final class HookClient {
     int side = arm == HumanoidArm.RIGHT ? 1 : -1;
     if (player == minecraft.player && minecraft.options.getCameraType().isFirstPerson()) {
       if (handSocket != null
-          && handSocket.frame.snapshot.hand() == hand
-          && handSocket.frame.snapshot.owner() == player.getId()
+          && handSocket.hand == hand
+          && handSocket.owner() == player.getId()
           && tick - handSocket.tick <= 2) {
-        Vector4f point =
-            new Matrix4f(WORLD_PROJECTION)
-                .mul(WORLD_VIEW)
-                .invert()
-                .transform(new Vector4f(handSocket.clip));
-        if (point.isFinite() && Math.abs(point.w) > 1.0E-5F) {
-          return camera.getPosition().add(point.x / point.w, point.y / point.w, point.z / point.w);
-        }
+        var offset =
+            HookSocketProjection.worldOffset(
+                WORLD_PROJECTION, WORLD_VIEW, handSocket.clip, handSocket.depth);
+        if (offset != null) return camera.getPosition().add(offset.x, offset.y, offset.z);
       }
       var offset = new Vector3f(side * 0.25F, -0.285F, -0.56F).rotate(camera.rotation());
       return camera.getPosition().add(offset.x, offset.y, offset.z);
@@ -326,7 +368,12 @@ public final class HookClient {
   }
 
   private static void drawLinks(
-      VertexConsumer vertices, PoseStack.Pose pose, Vec3 from, Vec3 to, Vec3 view) {
+      VertexConsumer vertices,
+      PoseStack.Pose pose,
+      Vec3 from,
+      Vec3 to,
+      Vec3 view,
+      boolean atHandle) {
     Vec3 segment = to.subtract(from);
     double length = segment.length();
     if (length < 0.003) return;
@@ -334,6 +381,13 @@ public final class HookClient {
     Vec3 first =
         axis.cross(Math.abs(axis.y) < 0.95 ? new Vec3(0, 1, 0) : new Vec3(1, 0, 0)).normalize();
     Vec3 second = axis.cross(first);
+    if (atHandle) {
+      Vec3 base = from.subtract(view);
+      Vec3 end = base.add(axis.scale(Math.min(LINK_SPACING, length)));
+      int light = light(from);
+      drawConnectorFace(vertices, pose, base, end, first, second, light);
+      drawConnectorFace(vertices, pose, base, end, second, first, light);
+    }
     int count = (int) Math.clamp(Math.ceil(length / LINK_SPACING), 1, 512);
     for (int index = 0; index < count; index++) {
       double startDistance = index * LINK_SPACING;
@@ -358,6 +412,23 @@ public final class HookClient {
     }
   }
 
+  private static void drawConnectorFace(
+      VertexConsumer vertices,
+      PoseStack.Pose pose,
+      Vec3 base,
+      Vec3 end,
+      Vec3 across,
+      Vec3 normal,
+      int light) {
+    // The pin stays visible when the end link is edge-on.
+    Vec3 halfWidth = across.scale(0.012);
+    int steel = 0xff56616c;
+    vertex(vertices, pose, base.add(halfWidth), normal, steel, light);
+    vertex(vertices, pose, end.add(halfWidth), normal, steel, light);
+    vertex(vertices, pose, end.subtract(halfWidth), normal, steel, light);
+    vertex(vertices, pose, base.subtract(halfWidth), normal, steel, light);
+  }
+
   private static int light(Vec3 point) {
     return LevelRenderer.getLightColor(level, BlockPos.containing(point));
   }
@@ -373,7 +444,9 @@ public final class HookClient {
         .setNormal(pose, (float) normal.x, (float) normal.y, (float) normal.z);
   }
 
-  private record Frame(HookNetwork.Snapshot snapshot, HookVisualTrack motion, long tick) {}
+  record Frame(
+      HookNetwork.Snapshot snapshot, HookVisualTrack motion, long tick, long handSwapTick) {}
 
-  private record HandSocket(Frame frame, Vector4f clip, long tick) {}
+  private record HandSocket(
+      int owner, InteractionHand hand, Vector4f clip, float depth, long tick) {}
 }

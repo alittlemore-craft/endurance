@@ -52,11 +52,22 @@ header=false
 metadata=false
 file=cinder_glider-neoforge-1.21.1-0.1.0.jar
 part=false
+method=GET
+review=false
 while [[ $# -gt 1 ]]; do
   case "$1" in
     --header)
-      [[ $2 == @* && $(cat "${2#@}") == 'Authorization: fixture-token' ]]
-      header=true
+      if [[ $2 == @* && $(cat "${2#@}") == 'Authorization: fixture-token' ]]; then
+        header=true
+      else
+        [[ $2 == 'Content-Type: application/json' ]]
+      fi
+      shift 2
+      ;;
+    --request) method=$2; shift 2 ;;
+    --data)
+      jq -e '. == {status:"processing",requested_status:"approved"}' <<<"$2" >/dev/null
+      review=true
       shift 2
       ;;
     --form)
@@ -89,11 +100,35 @@ version=$(jq -n --arg digest "$digest" --arg check "$FIXTURE_CASE" '{
 }')
 
 case "$1" in
+  https://api.modrinth.com/v2/project/Proj0001)
+    [[ $metadata == false && $part == false ]]
+    if [[ $method == PATCH ]]; then
+      [[ $review == true ]]
+      printf 'Modrinth submit for review\n' >> "$FIXTURE_ROOT/calls"
+      [[ $FIXTURE_CASE != review-rejected ]] || exit 22
+      touch "$FIXTURE_ROOT/submitted"
+    else
+      [[ $method == GET && $review == false ]]
+      printf 'Modrinth project\n' >> "$FIXTURE_ROOT/calls"
+      status=approved
+      case "$FIXTURE_CASE" in
+        new-draft | existing-draft | review-rejected | review-unconfirmed) status=draft ;;
+        processing) status=processing ;;
+        rejected-project) status=rejected ;;
+      esac
+      if [[ -e $FIXTURE_ROOT/submitted && $FIXTURE_CASE != review-unconfirmed ]]; then
+        status=processing
+      fi
+      title='Cinder "Glider"'
+      [[ $FIXTURE_CASE != wrong-project ]] || title='Another Project'
+      jq -n --arg status "$status" --arg title "$title" '{id:"Proj0001",title:$title,status:$status}'
+    fi
+    ;;
   https://api.modrinth.com/v2/project/Proj0001/version)
     [[ $metadata == false && $part == false ]]
     printf 'Modrinth versions\n' >> "$FIXTURE_ROOT/calls"
     case "$FIXTURE_CASE" in
-      existing | conflict | wrong-loader | draft-version) jq '[.]' <<< "$version" ;;
+      existing | existing-draft | conflict | wrong-loader | draft-version) jq '[.]' <<< "$version" ;;
       *) printf '[]\n' ;;
     esac
     ;;
@@ -144,6 +179,7 @@ export MODRINTH_TOKEN=fixture-token
 check() {
   local scenario=$1 status=$2 expected_calls=$3 actual_status
   : > "$scratch/calls"
+  rm -f -- "$scratch/submitted"
   if FIXTURE_CASE=$scenario bash "$publisher" > "$scratch/output" 2>&1; then
     actual_status=0
   else
@@ -159,10 +195,19 @@ check() {
 
 metadata_read=$'release view\ntagged metadata'
 release_download=$metadata_read$'\nrelease download'
-list_versions=$release_download$'\nModrinth versions'
+project_read=$release_download$'\nModrinth project'
+list_versions=$project_read$'\nModrinth versions'
 upload_version=$list_versions$'\nModrinth upload'
+review_project=$'\nModrinth submit for review\nModrinth project'
 check new 0 "$upload_version"
 check existing 0 "$list_versions"
+check new-draft 0 "$upload_version$review_project"
+check existing-draft 0 "$list_versions$review_project"
+check processing 0 "$upload_version"
+check rejected-project 1 "$project_read"
+check wrong-project 1 "$project_read"
+check review-rejected 1 "$upload_version"$'\nModrinth submit for review'
+check review-unconfirmed 1 "$upload_version$review_project"
 check conflict 1 "$list_versions"
 check wrong-loader 1 "$list_versions"
 check draft-version 1 "$list_versions"

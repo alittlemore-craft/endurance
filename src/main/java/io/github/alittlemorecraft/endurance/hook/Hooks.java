@@ -81,7 +81,7 @@ public final class Hooks {
             level,
             hand,
             stack,
-            BuiltInRegistries.ITEM.getKey(HookItems.head(stack).getItem()),
+            BuiltInRegistries.ITEM.getKey(HookItems.head(item)),
             item.range(stack, level),
             item.reelSpeed(stack, level),
             item.agilityLevel(stack, level),
@@ -176,9 +176,11 @@ public final class Hooks {
     CollisionContext context = CollisionContext.of(player);
     boolean wasAnchored = deployment.anchored();
     if (!wasAnchored) {
+      Vec3 start = deployment.previousEye;
       for (int step = 0; step < FLIGHT_STEPS && !deployment.anchored(); step++) {
         Vec3 endpoint = deployment.previousEye.lerp(position, (step + 1.0) / FLIGHT_STEPS);
-        if (!updateHead(player, deployment, endpoint, context)) return;
+        if (!updateHead(player, deployment, start, endpoint, context)) return;
+        start = endpoint;
       }
     }
     if (deployment.anchored()
@@ -190,7 +192,11 @@ public final class Hooks {
   }
 
   private static boolean updateHead(
-      ServerPlayer player, Deployment deployment, Vec3 position, CollisionContext context) {
+      ServerPlayer player,
+      Deployment deployment,
+      Vec3 start,
+      Vec3 position,
+      CollisionContext context) {
     Vec3 head = deployment.head;
     deployment.velocity = deployment.velocity.add(0, -HEAD_GRAVITY / FLIGHT_STEPS, 0);
     Vec3 ballistic = head.add(deployment.velocity.scale(1.0 / FLIGHT_STEPS));
@@ -211,13 +217,13 @@ public final class Hooks {
       double radius = Math.max(0, available);
       Vec3 constrained = RopePath.constrain(ballistic, pivot, radius);
       step = traceHead(deployment, path, context, position, constrained);
-      if (!withinReach(deployment, position, step)) {
+      if (!canCompleteConstrainedStep(deployment, start, position, context, step)) {
         Vec3 inward = RopePath.constrain(head, pivot, radius);
         step = traceHead(deployment, path, context, position, inward);
-      }
-      if (!withinReach(deployment, position, step)) {
-        clear(player, true);
-        return false;
+        if (!canCompleteConstrainedStep(deployment, start, position, context, step)) {
+          clear(player, true);
+          return false;
+        }
       }
       Vec3 lastBend = step.path().fromHead(position);
       deployment.velocity =
@@ -228,10 +234,20 @@ public final class Hooks {
     return step.impact() == null || contact(player, deployment, step.impact());
   }
 
-  private static boolean withinReach(
-      Deployment deployment, Vec3 position, @Nullable HeadStep step) {
-    return step != null
-        && step.path().distance(position, step.head()) <= deployment.length + CONSTRAINT_TOLERANCE;
+  private static boolean canCompleteConstrainedStep(
+      Deployment deployment,
+      Vec3 start,
+      Vec3 end,
+      CollisionContext context,
+      @Nullable HeadStep step) {
+    if (step == null) return false;
+    double limit = deployment.length + CONSTRAINT_TOLERANCE;
+    if (step.path().distance(end, step.head()) <= limit) return true;
+    // A late catch can stop a fall that would otherwise take the eye beyond the chain's reach.
+    // The anchored update still checks whether the player can move within the original limit.
+    return step.impact() != null
+        && canAnchor(deployment.level, step.impact())
+        && step.path().canReachFrom(geometry, deployment.level, context, start, step.head(), limit);
   }
 
   private static @Nullable HeadStep traceHead(
@@ -294,7 +310,7 @@ public final class Hooks {
       ServerPlayer player, Deployment deployment, HookGeometry.Hit impact) {
     BlockPos block = impact.block();
     var state = deployment.level.getBlockState(block);
-    if (state.is(NO_ANCHOR) || !impact.contact().valid(deployment.level)) {
+    if (!canAnchor(deployment.level, impact)) {
       Vec3 normal = impact.normal();
       double speed = deployment.velocity.dot(normal);
       if (speed < 0) deployment.velocity = deployment.velocity.subtract(normal.scale(speed * 1.35));
@@ -322,6 +338,10 @@ public final class Hooks {
     }
     deployment.level.playSound(null, block, SoundEvents.CHAIN_PLACE, SoundSource.PLAYERS, 0.85F, 1);
     return true;
+  }
+
+  private static boolean canAnchor(ServerLevel level, HookGeometry.Hit impact) {
+    return impact.contact().valid(level) && !level.getBlockState(impact.block()).is(NO_ANCHOR);
   }
 
   private static boolean route(

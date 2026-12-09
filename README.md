@@ -2,6 +2,8 @@
 
 Adds new ways to climb, descend, and cross terrain, with a shared stamina system.
 
+![Three paragliders, five grappling hooks, stamina mixtures and elixirs, and a hook handle on a display wall.](docs/media/endurance-items.png)
+
 ## Features
 
 - 🪝 **Grappling hooks.** Swing across gaps, reel yourself up to a ledge, or
@@ -17,7 +19,7 @@ Adds new ways to climb, descend, and cross terrain, with a shared stamina system
   reel in faster, and Gentle Touch protects fragile blocks from the hook.
 - 🪂 **Three paragliders.** Basic, Woven, and Reinforced Gliders slow your
   fall and can fold or reopen in midair. Woven and Reinforced Gliders can
-  also gain height above lit campfires.
+  gain height in updrafts from fire, lit campfires, or supported active geysers.
 - ⚡ **Shared stamina.** Sprinting, swimming, climbing, gliding, and hanging
   from a hook use the same bar. Recover stamina on solid ground, or turn
   stamina off in the mod settings.
