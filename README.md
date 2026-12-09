@@ -35,7 +35,7 @@ Adds new ways to climb, descend, and cross terrain, with a shared stamina system
 client and server for multiplayer. Find the gear in the
 **A Little More: Endurance** Creative tab.
 
-[Player guide](https://alittlemore-craft.github.io/docs/en/mods/endurance/) · [Stamina settings](https://alittlemore-craft.github.io/docs/en/mods/endurance/configuration/) · [Integrations](https://alittlemore-craft.github.io/docs/en/mods/endurance/integrations/)
+[Player guide](https://alittlemore-craft.github.io/docs/en/mods/endurance/) · [Gallery](https://alittlemore-craft.github.io/docs/en/mods/endurance/gallery/) · [Stamina settings](https://alittlemore-craft.github.io/docs/en/mods/endurance/configuration/) · [Integrations](https://alittlemore-craft.github.io/docs/en/mods/endurance/integrations/)
 
 ## Credits
 

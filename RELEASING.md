@@ -29,7 +29,7 @@ it. The draft workflow uses the scoped GitHub Actions token.
 
 ## Modrinth setup
 
-Keep the repository's `MODRINTH_ENABLED` variable set to `false` during setup.
+Set `PUBLISH` to `false` in the `modrinth` environment during setup.
 Prepare the draft project under the organization. Take the title and summary
 from `mod_name` and `mod_description` in `gradle.properties`. Use the README as
 the description. Check that the icon meets the
@@ -47,8 +47,8 @@ that environment.
   to a member who can upload versions and submit the project for review. Give it
   `PROJECT_READ`, `PROJECT_WRITE`, `VERSION_READ` and `VERSION_CREATE`.
 
-Set the repository's `MODRINTH_ENABLED` to `true` and dispatch the workflow
-with the published GitHub release version.
+Set `PUBLISH` to `true` in the `modrinth` environment and dispatch the workflow
+with the published GitHub release version. An unset switch disables publication.
 
 The workflow uses [Modrinth API v2](https://api.modrinth.com/docs?api=v2).
 It verifies the released GitHub JAR's SHA-256 and checks the primary file's
@@ -60,7 +60,7 @@ a conflicting or draft version. GitHub publication runs independently.
 
 ## CurseForge setup
 
-Keep `CURSEFORGE_ENABLED` set to `false` while preparing the listing. In the
+Set `PUBLISH` to `false` in the `curseforge` environment during setup. In the
 [CurseForge Author Dashboard](https://authors.curseforge.com/), create a
 Minecraft project in the Mods class. Use the title and summary from
 `gradle.properties` and the README as the English description. Use the same
@@ -75,10 +75,10 @@ ID. Set the environment secret `CURSEFORGE_TOKEN` to an
 [author API token](https://authors.curseforge.com/#/tokens) from a member allowed
 to upload files. Keep the token in GitHub Actions secrets.
 
-After owner approval, set the repository variable `CURSEFORGE_ENABLED` to
-`true`. In the dashboard's Files tab, confirm that the version is absent,
-including files awaiting moderation. Dispatch **Submit released mod to
-CurseForge** from `main` with the published GitHub release version.
+After owner approval, set `PUBLISH` to `true` in the `curseforge` environment.
+An unset switch disables publication. Confirm in the dashboard's Files tab that
+the version is absent, including files awaiting moderation. Dispatch **Submit
+released mod to CurseForge** from `main` with the published GitHub release version.
 
 The job uses the [CurseForge Upload API](https://support.curseforge.com/support/solutions/articles/9000197321-curseforge-upload-api).
 It verifies the released JAR against the GitHub SHA-256 and uploads it with the
