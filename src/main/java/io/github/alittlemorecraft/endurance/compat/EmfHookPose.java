@@ -6,7 +6,6 @@ import javax.annotation.Nullable;
 import net.minecraft.client.model.PlayerModel;
 import net.minecraft.client.model.geom.ModelPart;
 import net.minecraft.client.player.AbstractClientPlayer;
-import net.neoforged.fml.ModList;
 import org.slf4j.LoggerFactory;
 import traben.entity_model_features.EMFAnimationApi;
 import traben.entity_model_features.models.IEMFModel;
@@ -17,13 +16,11 @@ import traben.entity_model_features.models.parts.EMFModelPartRoot;
 
 public final class EmfHookPose {
   private static final ThreadLocal<RenderPose> ACTIVE = new ThreadLocal<>();
-  private static final boolean SUPPORTED =
-      version("entity_model_features", "3.3.12") && version("entity_texture_features", "7.2.6");
 
   private EmfHookPose() {}
 
   public static ModelPart firstPersonPart(PlayerModel<?> model, String name, ModelPart fallback) {
-    if (SUPPORTED && model instanceof IEMFModel emf && emf.emf$isEMFModel()) {
+    if (model instanceof IEMFModel emf && emf.emf$isEMFModel()) {
       var root = emf.emf$getEMFRootModel();
       // The first-person grip is aligned to the vanilla hand geometry.
       if (root != null && root.vanillaRoot.hasChild(name)) return root.vanillaRoot.getChild(name);
@@ -34,9 +31,7 @@ public final class EmfHookPose {
   public static Runnable thirdPerson(
       AbstractClientPlayer player, PlayerModel<?> model, float partialTick, ArmPose pose) {
     var root =
-        SUPPORTED && model instanceof IEMFModel emf && emf.emf$isEMFModel()
-            ? emf.emf$getEMFRootModel()
-            : null;
+        model instanceof IEMFModel emf && emf.emf$isEMFModel() ? emf.emf$getEMFRootModel() : null;
     if (root == null) {
       return HookHangingPose.thirdPerson(player, model, partialTick, pose);
     }
@@ -66,15 +61,7 @@ public final class EmfHookPose {
     else ACTIVE.set(previous);
   }
 
-  private static boolean version(String mod, String expected) {
-    return ModList.get()
-        .getModContainerById(mod)
-        .map(container -> expected.equals(container.getModInfo().getVersion().toString()))
-        .orElse(false);
-  }
-
   public static void install() {
-    if (!SUPPORTED) return;
     try {
       EMFAnimationApi.registerAnimationHook(new AnimationHook());
     } catch (Exception error) {

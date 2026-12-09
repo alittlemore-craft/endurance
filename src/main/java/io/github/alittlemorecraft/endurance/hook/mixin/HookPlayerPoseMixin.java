@@ -4,6 +4,7 @@ import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.mojang.blaze3d.vertex.PoseStack;
 import io.github.alittlemorecraft.endurance.compat.EmfHookPose;
+import io.github.alittlemorecraft.endurance.compat.EmfHookSupport;
 import io.github.alittlemorecraft.endurance.hook.HookHangingPose;
 import net.minecraft.client.model.EntityModel;
 import net.minecraft.client.model.PlayerModel;
@@ -11,7 +12,6 @@ import net.minecraft.client.player.AbstractClientPlayer;
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.entity.LivingEntityRenderer;
 import net.minecraft.world.entity.LivingEntity;
-import net.neoforged.fml.ModList;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
@@ -46,8 +46,7 @@ public abstract class HookPlayerPoseMixin<T extends LivingEntity> {
     var pose = HookHangingPose.sample(player, partialTick);
     if (pose != null) {
       endurance$restoreArm =
-          ModList.get().isLoaded("entity_model_features")
-                  && ModList.get().isLoaded("entity_texture_features")
+          EmfHookSupport.isSupported()
               ? EmfHookPose.thirdPerson(player, playerModel, partialTick, pose)
               : HookHangingPose.thirdPerson(player, playerModel, partialTick, pose);
     }

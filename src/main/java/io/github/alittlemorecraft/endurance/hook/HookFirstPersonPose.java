@@ -2,6 +2,7 @@ package io.github.alittlemorecraft.endurance.hook;
 
 import com.mojang.blaze3d.vertex.PoseStack;
 import io.github.alittlemorecraft.endurance.compat.EmfHookPose;
+import io.github.alittlemorecraft.endurance.compat.EmfHookSupport;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.model.PlayerModel;
 import net.minecraft.client.model.geom.ModelPart;
@@ -17,7 +18,6 @@ import net.minecraft.world.entity.HumanoidArm;
 import net.minecraft.world.entity.player.PlayerModelPart;
 import net.minecraft.world.item.ItemDisplayContext;
 import net.minecraft.world.item.ItemStack;
-import net.neoforged.fml.ModList;
 import org.joml.Quaternionf;
 import org.joml.Vector3f;
 
@@ -114,8 +114,7 @@ public final class HookFirstPersonPose {
   }
 
   private static ModelPart armPart(PlayerModel<?> model, String name, ModelPart fallback) {
-    if (ModList.get().isLoaded("entity_model_features")
-        && ModList.get().isLoaded("entity_texture_features")) {
+    if (EmfHookSupport.isSupported()) {
       return EmfHookPose.firstPersonPart(model, name, fallback);
     }
     return fallback;

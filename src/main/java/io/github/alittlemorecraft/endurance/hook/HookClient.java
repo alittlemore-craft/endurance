@@ -5,6 +5,7 @@ import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import io.github.alittlemorecraft.endurance.compat.EmfHookPose;
+import io.github.alittlemorecraft.endurance.compat.EmfHookSupport;
 import java.util.HashMap;
 import java.util.Map;
 import javax.annotation.Nullable;
@@ -29,7 +30,6 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.SubscribeEvent;
-import net.neoforged.fml.ModList;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.fml.event.lifecycle.FMLClientSetupEvent;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
@@ -90,8 +90,7 @@ public final class HookClient {
   public static void properties(FMLClientSetupEvent event) {
     event.enqueueWork(
         () -> {
-          if (ModList.get().isLoaded("entity_model_features")
-              && ModList.get().isLoaded("entity_texture_features")) {
+          if (EmfHookSupport.isSupported()) {
             EmfHookPose.install();
           }
           for (HookItem hook : HookItems.hooks()) {
