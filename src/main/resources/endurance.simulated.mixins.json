@@ -1,0 +1,8 @@
+{
+  "required": true,
+  "minVersion": "0.8",
+  "compatibilityLevel": "JAVA_21",
+  "package": "io.github.alittlemorecraft.endurance.compat.mixin",
+  "plugin": "io.github.alittlemorecraft.endurance.compat.SimulatedMixins",
+  "mixins": ["StaminaHandleMixin", "StaminaRopeRideMixin"]
+}

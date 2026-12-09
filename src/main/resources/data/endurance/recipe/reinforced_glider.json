@@ -1,0 +1,16 @@
+{
+  "type": "minecraft:smithing_transform",
+  "template": {
+    "item": "endurance:reinforced_glider_canopy"
+  },
+  "base": {
+    "item": "endurance:woven_glider"
+  },
+  "addition": {
+    "item": "minecraft:iron_ingot"
+  },
+  "result": {
+    "id": "endurance:reinforced_glider",
+    "count": 1
+  }
+}

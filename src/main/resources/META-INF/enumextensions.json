@@ -1,0 +1,13 @@
+{
+  "entries": [
+    {
+      "enum": "net/minecraft/client/model/HumanoidModel$ArmPose",
+      "name": "ENDURANCE_GLIDER",
+      "constructor": "(ZLnet/neoforged/neoforge/client/IArmPoseTransformer;)V",
+      "parameters": {
+        "class": "io/github/alittlemorecraft/endurance/movement/glider/GliderPresentation",
+        "field": "ARMS"
+      }
+    }
+  ]
+}

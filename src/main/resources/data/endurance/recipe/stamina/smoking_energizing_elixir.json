@@ -1,0 +1,13 @@
+{
+  "type": "minecraft:smoking",
+  "category": "food",
+  "ingredient": {
+    "item": "endurance:energizing_mixture"
+  },
+  "result": {
+    "id": "endurance:energizing_elixir_1",
+    "count": 1
+  },
+  "experience": 0.35,
+  "cookingtime": 100
+}

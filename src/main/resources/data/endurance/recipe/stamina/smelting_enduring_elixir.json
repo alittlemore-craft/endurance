@@ -1,0 +1,13 @@
+{
+  "type": "minecraft:smelting",
+  "category": "food",
+  "ingredient": {
+    "item": "endurance:enduring_mixture"
+  },
+  "result": {
+    "id": "endurance:enduring_elixir_1",
+    "count": 1
+  },
+  "experience": 0.35,
+  "cookingtime": 200
+}

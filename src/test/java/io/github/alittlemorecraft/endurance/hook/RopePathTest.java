@@ -1,0 +1,186 @@
+package io.github.alittlemorecraft.endurance.hook;
+
+import java.util.ArrayList;
+import java.util.List;
+import net.minecraft.core.BlockPos;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.Vec3;
+import net.minecraft.world.phys.shapes.CollisionContext;
+
+public final class RopePathTest {
+  private RopePathTest() {}
+
+  public static void main(String[] args) {
+    plateauKeepsBothEdgesUntilPathOpens();
+    floatingBlocksKeepTheOverheadRouteAsTheHeadDrops(0);
+    floatingBlocksKeepTheOverheadRouteAsTheHeadDrops(0.6);
+    straighteningMustClearTheOtherBlock();
+    movingContactUpdatesItsWorldPoint();
+    fullReachKeepsTangentialMomentum();
+  }
+
+  private static void plateauKeepsBothEdgesUntilPathOpens() {
+    var path = new RopePath();
+    var plateau = new TestGeometry(new AABB(2, -4, -2, 5, 0, 2), new AABB(5, -4, -2, 8, 0, 2));
+    Vec3 first = new Vec3(0, 0.8, 0);
+    Vec3 far = new Vec3(10, 0.5, 0);
+    require(path.trace(plateau, null, null, first, far), "Shot can clear the top of the plateau");
+    require(path.points(far).size() == 1, "An open segment needs no bend");
+
+    far = far.add(0, -1, 0);
+    require(path.trace(plateau, null, null, first, far), "Head can fall along the far side");
+    Vec3 near = first.add(0, -1.7, 0);
+    require(path.trace(plateau, null, null, near, far), "Player can fall along the near side");
+    List<Vec3> points = path.points(far);
+    require(points.size() == 3, "Only the two exterior edges deflect the chain");
+    require(points.get(0).x < 2 && points.get(1).x > 8, "Bends straddle the plateau");
+    require(points.get(0).y > 0 && points.get(1).y > 0, "Chain stays on the side the shot crossed");
+    require(
+        Math.abs(points.get(0).z) < 0.05 && Math.abs(points.get(1).z) < 0.05,
+        "Chain follows the side edges without veering towards a block corner");
+
+    Vec3 last = path.fromHead(near);
+    double prefix = RopePath.length(near, path.points(last));
+    double radius = near.distanceTo(far) + 0.1 - prefix;
+    Vec3 next = RopePath.constrain(far.add(0, -0.1, 0), last, radius);
+    require(next.x < far.x, "Tension draws the head back toward its last bend");
+    require(next.y < far.y, "Gravity still moves the head down while tension draws it back");
+
+    require(
+        path.trace(plateau, null, null, first, far.add(0, 1, 0)),
+        "Chain remains valid after both ends rise");
+    require(path.points(far.add(0, 1, 0)).size() == 1, "Bends leave the chain as it clears");
+  }
+
+  private static void floatingBlocksKeepTheOverheadRouteAsTheHeadDrops(double lateralOffset) {
+    var path = new RopePath();
+    var near = new AABB(2, -1, -0.5, 3, 0, 0.5);
+    var far = new AABB(4, -1, -0.5, 5, 0, 0.5);
+    var geometry = new TestGeometry(near, far);
+    Vec3 eye = Vec3.ZERO;
+    Vec3 head = new Vec3(6, 0.8, lateralOffset);
+    require(path.trace(geometry, null, null, eye, head), "The throw clears both floating blocks");
+    for (int step = 1; step <= 44; step++) {
+      head = new Vec3(6, 0.8 - step * 0.1, lateralOffset);
+      require(
+          path.trace(geometry, null, null, eye, head), "The falling head retains a valid route");
+    }
+    var points = path.points(head);
+    require(points.size() >= 2, "Chain cannot jump to the clear shortcut underneath the blocks");
+    require(points.getFirst().y > 0, "Tension remains on the top edges crossed by the shot");
+    Vec3 previous = eye;
+    for (Vec3 point : points) {
+      require(
+          geometry.trace(null, previous, point, null) == null,
+          "Each routed segment clears the blocks");
+      previous = point;
+    }
+    for (int step = 43; step >= 0; step--) {
+      head = new Vec3(6, 0.8 - step * 0.1, lateralOffset);
+      require(
+          path.trace(geometry, null, null, eye, head), "Retracing the flight unwraps the chain");
+    }
+    require(path.points(head).size() == 1, "Contacts release above the blocks");
+  }
+
+  private static void straighteningMustClearTheOtherBlock() {
+    var path = new RopePath();
+    var geometry =
+        new TestGeometry(new AABB(3, 3, -0.5, 4, 4, 0.5), new AABB(6, 5, -0.5, 7, 6, 0.5));
+    Vec3 eye = new Vec3(0, 3.0646, 0);
+    Vec3 head = new Vec3(10.8998, 6.2597, 0);
+    for (int step = 0; step <= 35; step++) {
+      head = new Vec3(head.x, 6.2597 - 0.1 * step, 0);
+      require(path.trace(geometry, null, null, eye, head), "The chain still has a route");
+    }
+    require(
+        geometry.trace(null, eye, head, null) == null,
+        "The shortcut below the near block is clear");
+    require(
+        path.points(head).size() > 1,
+        "Straightening at the far bend sweeps through the near block");
+  }
+
+  private static void movingContactUpdatesItsWorldPoint() {
+    var geometry = new TestGeometry(new AABB(2, -4, -2, 5, 0, 2));
+    var path = new RopePath();
+    Vec3 near = new Vec3(0, -0.5, 0);
+    Vec3 far = new Vec3(7, -0.5, 0);
+    require(path.trace(geometry, null, null, near, far), "Body supports chain bends");
+    Vec3 previous = path.fromHead(near);
+    geometry.offset = new Vec3(0, 0.2, 0);
+    Vec3 changed = path.fromHead(near);
+    require(
+        changed.distanceTo(previous.add(0, 0.2, 0)) < 0.000001,
+        "Stored bend follows the body's current pose");
+  }
+
+  private static void fullReachKeepsTangentialMomentum() {
+    Vec3 target = new Vec3(4, -3, 0);
+    Vec3 corrected = RopePath.constrain(target, Vec3.ZERO, 4);
+    require(Math.abs(corrected.length() - 4) < 0.000001, "Head cannot extend outside the radius");
+    Vec3 velocity = RopePath.tangent(new Vec3(1, -0.4, 0), new Vec3(1, 0, 0));
+    require(velocity.equals(new Vec3(0, -0.4, 0)), "Constraint keeps motion allowed by the chain");
+  }
+
+  private static void require(boolean condition, String message) {
+    if (!condition) throw new AssertionError(message);
+  }
+
+  private static final class TestGeometry implements HookGeometry {
+    private final List<AABB> boxes;
+    private Vec3 offset = Vec3.ZERO;
+
+    TestGeometry(AABB... boxes) {
+      this.boxes = List.of(boxes);
+    }
+
+    @Override
+    public Hit trace(Level level, Vec3 from, Vec3 to, CollisionContext context) {
+      Vec3 localFrom = from.subtract(offset);
+      Vec3 localTo = to.subtract(offset);
+      AABB closest = null;
+      Vec3 impact = null;
+      for (AABB box : boxes) {
+        var point = box.clip(localFrom, localTo);
+        if (point.isPresent()
+            && (impact == null
+                || localFrom.distanceToSqr(point.get()) < localFrom.distanceToSqr(impact))) {
+          impact = point.get();
+          closest = box;
+        }
+      }
+      if (closest == null) return null;
+      var corners = new ArrayList<Attachment>();
+      HookGeometry.addCorners(closest, localFrom, localTo, this::attachment, corners);
+      return new Hit(BlockPos.ZERO, attachment(impact), Vec3.ZERO, corners);
+    }
+
+    @Override
+    public boolean sweepBlocked(
+        Level level, Vec3 from, Vec3 bend, Vec3 to, CollisionContext context) {
+      for (AABB box : boxes) {
+        if (HookGeometry.triangleIntersects(
+            box, from.subtract(offset), bend.subtract(offset), to.subtract(offset))) {
+          return true;
+        }
+      }
+      return false;
+    }
+
+    private Attachment attachment(Vec3 point) {
+      return new Attachment() {
+        @Override
+        public Vec3 world() {
+          return point.add(offset);
+        }
+
+        @Override
+        public boolean valid(Level level) {
+          return true;
+        }
+      };
+    }
+  }
+}

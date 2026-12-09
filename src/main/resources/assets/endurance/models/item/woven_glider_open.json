@@ -1,0 +1,9 @@
+{
+  "parent": "endurance:item/glider_open",
+  "textures": {
+    "canvas": "endurance:item/glider/canvas",
+    "binding": "minecraft:block/gray_wool",
+    "frame": "minecraft:block/stripped_spruce_log",
+    "particle": "#canvas"
+  }
+}

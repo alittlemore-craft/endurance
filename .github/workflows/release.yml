@@ -1,0 +1,41 @@
+name: Prepare release draft
+
+'on':
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: Successful main push run ID from Verify mod
+        type: string
+        required: true
+      version:
+        description: Expected artifact version (MAJOR.MINOR.PATCH)
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-draft
+  cancel-in-progress: false
+
+jobs:
+  draft:
+    if: ${{ github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: release
+    permissions:
+      actions: read
+      contents: write
+    steps:
+      # actions/checkout v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Verify and draft the checked artifact
+        run: make release-draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_RUN_ID: ${{ inputs.run_id }}
+          RELEASE_VERSION: ${{ inputs.version }}

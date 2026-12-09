@@ -1,0 +1,120 @@
+plugins {
+  java
+  id("net.neoforged.moddev") version "2.0.148"
+  id("com.diffplug.spotless") version "8.11.0"
+}
+
+val modId = providers.gradleProperty("mod_id").get()
+val minecraftVersion = providers.gradleProperty("minecraft_version").get()
+
+version = providers.gradleProperty("mod_version").get()
+
+group = providers.gradleProperty("mod_group").get()
+
+base { archivesName = "$modId-neoforge-$minecraftVersion" }
+
+java { toolchain.languageVersion = JavaLanguageVersion.of(21) }
+
+repositories {
+  mavenCentral()
+  exclusiveContent {
+    forRepository { maven("https://api.modrinth.com/maven") }
+    filter {
+      includeModule("maven.modrinth", "create")
+      includeModule("maven.modrinth", "create-aeronautics")
+      includeModule("maven.modrinth", "sable")
+    }
+  }
+}
+
+val optionalProviders =
+  configurations.create("optionalProviders") {
+    isCanBeConsumed = false
+    isTransitive = false
+  }
+val providerLibraries = layout.buildDirectory.dir("provider-libraries")
+val extractProviderLibraries =
+  tasks.register<Sync>("extractProviderLibraries") {
+    from(optionalProviders.map { zipTree(it) })
+    include(
+      "META-INF/jarjar/dev.simulated_team.simulated.simulated-neoforge-1.21.1-1.3.2.jar",
+      "META-INF/jarjar/ponder-neoforge-1.0.82+mc1.21.1.jar",
+      "META-INF/jarjar/sable-companion-common-1.21.1-1.6.0.jar",
+      "META-INF/jarjar/veil-neoforge-1.21.1-4.3.2.jar",
+    )
+    eachFile { path = name }
+    includeEmptyDirs = false
+    into(providerLibraries)
+  }
+
+dependencies {
+  optionalProviders("maven.modrinth:create:UjX6dr61")
+  optionalProviders("maven.modrinth:create-aeronautics:44pLdPGg")
+  optionalProviders("maven.modrinth:sable:fg9dTRz9")
+  compileOnly("maven.modrinth:create:UjX6dr61") { isTransitive = false }
+  compileOnly("maven.modrinth:sable:fg9dTRz9") { isTransitive = false }
+  compileOnly(
+    files(fileTree(providerLibraries) { include("*.jar") }).builtBy(extractProviderLibraries),
+  )
+}
+
+neoForge {
+  version = providers.gradleProperty("neo_version").get()
+  runs {
+    create("client") { client() }
+    create("server") { server() }
+  }
+  mods { create(modId) { sourceSet(sourceSets.main.get()) } }
+}
+
+val metadata =
+  listOf("minecraft_version", "neo_version", "mod_id", "mod_name", "mod_description", "mod_license")
+    .associateWith { providers.gradleProperty(it).get().replace("\"", "\\\"") } +
+    ("mod_version" to version.toString())
+
+tasks.processResources {
+  inputs.properties(metadata)
+  filesMatching("META-INF/neoforge.mods.toml") { expand(metadata) }
+}
+
+spotless {
+  java { googleJavaFormat("1.36.1") }
+  kotlinGradle { ktfmt("0.65").googleStyle() }
+}
+
+tasks.withType<JavaCompile>().configureEach {
+  options.release = 21
+  options.encoding = "UTF-8"
+  options.compilerArgs.addAll(listOf("-Xlint:all", "-Werror"))
+}
+
+sourceSets.test {
+  compileClasspath += sourceSets.main.get().compileClasspath
+  runtimeClasspath += sourceSets.main.get().runtimeClasspath
+}
+
+val movementTests =
+  mapOf(
+      "ropePathTest" to "hook.RopePathTest",
+      "hookVisualTrackTest" to "hook.HookVisualTrackTest",
+      "hookSwingTest" to "hook.HookSwingTest",
+      "staminaReserveTest" to "movement.StaminaReserveTest",
+      "gliderDescentTest" to "movement.glider.GliderDescentTest",
+    )
+    .map { (taskName, testClass) ->
+      tasks.register<JavaExec>(taskName) {
+        classpath = sourceSets.test.get().runtimeClasspath
+        mainClass = "io.github.alittlemorecraft.endurance.$testClass"
+      }
+    }
+
+tasks.check { dependsOn(movementTests) }
+
+// Movement checks are standalone test programs run by the tasks above.
+tasks.test { enabled = false }
+
+tasks.jar {
+  isPreserveFileTimestamps = false
+  isReproducibleFileOrder = true
+  from("LICENSE") { into("META-INF") }
+}

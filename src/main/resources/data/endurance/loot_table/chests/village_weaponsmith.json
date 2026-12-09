@@ -1,0 +1,19 @@
+{
+  "type": "minecraft:chest",
+  "pools": [
+    {
+      "entries": [
+        {
+          "type": "minecraft:item",
+          "name": "endurance:iron_grappling_hook",
+          "weight": 1
+        },
+        {
+          "type": "empty",
+          "weight": 2
+        }
+      ],
+      "rolls": 1.0
+    }
+  ]
+}

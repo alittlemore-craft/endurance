@@ -1,0 +1,19 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "equipment",
+  "pattern": [
+    "FNF"
+  ],
+  "key": {
+    "F": {
+      "item": "minecraft:flint"
+    },
+    "N": {
+      "tag": "c:ingots/netherite"
+    }
+  },
+  "result": {
+    "count": 1,
+    "id": "endurance:netherite_hook_head"
+  }
+}

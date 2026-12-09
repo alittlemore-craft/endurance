@@ -1,0 +1,145 @@
+package io.github.alittlemorecraft.endurance.hook;
+
+import io.github.alittlemorecraft.endurance.movement.glider.GliderFlight;
+import java.util.Map;
+import java.util.WeakHashMap;
+import javax.annotation.Nullable;
+import net.minecraft.client.model.PlayerModel;
+import net.minecraft.client.model.geom.ModelPart;
+import net.minecraft.client.player.AbstractClientPlayer;
+import net.minecraft.util.Mth;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.entity.HumanoidArm;
+import net.minecraft.world.item.CrossbowItem;
+import net.minecraft.world.phys.Vec3;
+
+/** Client pose of the hand supporting a player's weight on the chain. */
+public final class HookHangingPose {
+  private static final Map<AbstractClientPlayer, State> STATES = new WeakHashMap<>();
+  // Local reel prediction can run just ahead of the server's visible rope length.
+  private static final double REEL_VISUAL_MARGIN = 0.09;
+
+  private HookHangingPose() {}
+
+  /** World-space reach and blend weight for native and optional animation providers. */
+  public record ArmPose(HumanoidArm arm, Vec3 reach, float weight) {}
+
+  public static @Nullable ArmPose sample(AbstractClientPlayer player, float partialTick) {
+    State state = STATES.get(player);
+    var snapshot = HookClient.anchoredSnapshot(player);
+    if (snapshot == null && state == null) return null;
+    InteractionHand hand = snapshot != null ? snapshot.hand() : state.hand;
+    if (!(player.getItemInHand(hand).getItem() instanceof HookItem)) return null;
+    if (nativeAction(player, hand)) {
+      STATES.remove(player);
+      return null;
+    }
+
+    Vec3 target = snapshot == null ? null : suspension(player, snapshot);
+    if (state == null) {
+      if (target == null) return null;
+      state = new State(hand, player.tickCount - 1, target);
+      STATES.put(player, state);
+    }
+    if (state.tick != player.tickCount) {
+      float step = Mth.clamp(player.tickCount - state.tick, 1, 4) * 0.25F;
+      state.previousWeight = state.weight;
+      state.previousReach = state.reach;
+      state.weight = Mth.clamp(state.weight + (target == null ? -step : step), 0, 1);
+      if (target != null) state.reach = target;
+      state.tick = player.tickCount;
+    }
+    state.hand = hand;
+    float weight = Mth.lerp(partialTick, state.previousWeight, state.weight);
+    if (weight <= 0) {
+      if (state.weight == 0) STATES.remove(player);
+      return null;
+    }
+    HumanoidArm arm =
+        hand == InteractionHand.MAIN_HAND ? player.getMainArm() : player.getMainArm().getOpposite();
+    return new ArmPose(arm, state.previousReach.lerp(state.reach, partialTick).normalize(), weight);
+  }
+
+  private static @Nullable Vec3 suspension(
+      AbstractClientPlayer player, HookNetwork.Snapshot snapshot) {
+    if (player.isSleeping()
+        || player.isSwimming()
+        || !Hooks.loadBearing(player, snapshot.points(), snapshot.length() - REEL_VISUAL_MARGIN)) {
+      return null;
+    }
+    return snapshot.points().getFirst().subtract(Hooks.eye(player)).normalize();
+  }
+
+  private static boolean nativeAction(AbstractClientPlayer player, InteractionHand hand) {
+    if (!player.isAlive() || GliderFlight.isOpen(player) || player.isAutoSpinAttack()) return true;
+    if (player.swinging && player.swingingArm == hand) return true;
+    if (player.isUsingItem()) {
+      if (player.getUsedItemHand() == hand) return true;
+      switch (player.getUseItem().getUseAnimation()) {
+        case BOW, CROSSBOW, SPEAR, SPYGLASS, CUSTOM -> {
+          return true;
+        }
+        default -> {}
+      }
+    }
+    var other =
+        player.getItemInHand(
+            hand == InteractionHand.MAIN_HAND
+                ? InteractionHand.OFF_HAND
+                : InteractionHand.MAIN_HAND);
+    return other.getItem() instanceof CrossbowItem && CrossbowItem.isCharged(other);
+  }
+
+  public static Runnable thirdPerson(
+      AbstractClientPlayer player, PlayerModel<?> model, float partialTick, ArmPose pose) {
+    boolean right = pose.arm() == HumanoidArm.RIGHT;
+    ModelPart arm = right ? model.rightArm : model.leftArm;
+    ModelPart sleeve = right ? model.rightSleeve : model.leftSleeve;
+    var originalArm = new ArmRotation(arm);
+    var originalSleeve = new ArmRotation(sleeve);
+    float yaw = Mth.rotLerp(partialTick, player.yBodyRotO, player.yBodyRot) * Mth.DEG_TO_RAD;
+    Vec3 reach = pose.reach().yRot(yaw);
+    double outward = right ? Math.min(reach.x, -0.23) : Math.max(reach.x, 0.23);
+    reach = new Vec3(outward, -Math.max(reach.y, 0.28), -reach.z).normalize();
+    float pitch = -Mth.PI - (float) Math.asin(reach.z);
+    float roll = (float) Math.atan2(reach.x, -reach.y);
+    arm.xRot = Mth.lerp(pose.weight(), arm.xRot, pitch);
+    arm.yRot = Mth.lerp(pose.weight(), arm.yRot, 0);
+    arm.zRot = Mth.lerp(pose.weight(), arm.zRot, roll);
+    sleeve.xRot = arm.xRot;
+    sleeve.yRot = arm.yRot;
+    sleeve.zRot = arm.zRot;
+    return () -> {
+      originalArm.restore(arm);
+      originalSleeve.restore(sleeve);
+    };
+  }
+
+  private record ArmRotation(float x, float y, float z) {
+    private ArmRotation(ModelPart part) {
+      this(part.xRot, part.yRot, part.zRot);
+    }
+
+    private void restore(ModelPart part) {
+      part.xRot = x;
+      part.yRot = y;
+      part.zRot = z;
+    }
+  }
+
+  private static final class State {
+    private InteractionHand hand;
+    private int tick;
+    private float previousWeight;
+    private float weight;
+    private Vec3 previousReach;
+    private Vec3 reach;
+
+    private State(InteractionHand hand, int tick, Vec3 reach) {
+      this.hand = hand;
+      this.tick = tick;
+      this.previousReach = reach;
+      this.reach = reach;
+    }
+  }
+}

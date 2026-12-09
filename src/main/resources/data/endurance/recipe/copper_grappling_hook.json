@@ -1,0 +1,16 @@
+{
+  "type": "minecraft:crafting_shapeless",
+  "category": "equipment",
+  "ingredients": [
+    {
+      "item": "endurance:copper_hook_head"
+    },
+    {
+      "item": "endurance:grappling_hook_handle"
+    }
+  ],
+  "result": {
+    "id": "endurance:copper_grappling_hook",
+    "count": 1
+  }
+}

@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 64 64" shape-rendering="crispEdges">
+  <rect fill="#14171F" x="0" y="0" width="64" height="64"/>
+  <polygon fill="#0C1116" points="16,5 46,5 57,15 57,49 47,59 16,59 7,50 7,15"/>
+  <polygon fill="#222B33" points="15,8 45,8 54,17 54,47 45,56 15,56 10,49 10,16"/>
+  <polygon fill="#43545B" points="15,8 45,8 48,11 17,11 13,16 13,44 10,44 10,16"/>
+  <polygon fill="#203630" points="18,13 44,13 50,19 50,43 42,51 18,51 14,46 14,18"/>
+  <polygon fill="#0C1116" points="53,46 54,47 45,56 15,56 11,53 43,53"/>
+  <polygon fill="#0C1116" points="10,44 17,36 20,36 30,16 34,16 42,29 46,27 56,44 53,51 13,51"/>
+  <polygon fill="#657C82" points="13,44 19,37 23,36 32,19 41,33 46,29 53,44 50,48 15,48"/>
+  <polygon fill="#526D6D" points="32,19 41,33 46,29 53,44 50,48 35,48 39,37 34,33"/>
+  <polygon fill="#08763B" points="15,45 22,37 25,40 30,39 35,44 44,39 50,44 50,48 15,48"/>
+  <polygon fill="#D8F5DC" points="25,32 32,19 39,30 35,30 33,34 29,29"/>
+  <polygon fill="#87E99E" points="32,19 39,30 35,30 33,34 33,28 31,25"/>
+  <polygon fill="#87E99E" points="42,34 46,29 50,37 46,35 44,36"/>
+  <polygon fill="#39C765" points="18,48 26,43 29,43 31,40 34,40 33,43 29,45 25,47 24,48"/>
+  <polygon fill="#0C1116" points="29,20 29,10 42,10 46,12 48,14 44,16 41,17 34,17 34,21"/>
+  <rect fill="#D8F5DC" x="30" y="11" width="4" height="9"/>
+  <polygon fill="#39C765" points="34,11 42,11 46,14 41,16 34,16"/>
+  <rect fill="#87E99E" x="34" y="11" width="8" height="2"/>
+</svg>

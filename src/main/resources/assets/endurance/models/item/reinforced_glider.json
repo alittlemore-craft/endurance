@@ -1,0 +1,36 @@
+{
+  "loader": "neoforge:separate_transforms",
+  "gui_light": "front",
+  "base": {
+    "parent": "minecraft:item/generated",
+    "textures": {
+      "layer0": "endurance:item/glider/reinforced_cloth",
+      "layer1": "endurance:item/glider/reinforced_frame"
+    }
+  },
+  "textures": {
+    "layer0": "endurance:item/glider/reinforced_cloth",
+    "layer1": "endurance:item/glider/reinforced_frame",
+    "particle": "#layer0"
+  },
+  "perspectives": {
+    "firstperson_righthand": {
+      "parent": "endurance:item/reinforced_glider_in_hand"
+    },
+    "firstperson_lefthand": {
+      "parent": "endurance:item/reinforced_glider_in_hand"
+    },
+    "thirdperson_righthand": {
+      "parent": "endurance:item/reinforced_glider_in_hand"
+    },
+    "thirdperson_lefthand": {
+      "parent": "endurance:item/reinforced_glider_in_hand"
+    },
+    "ground": {
+      "parent": "endurance:item/reinforced_glider_in_hand"
+    },
+    "fixed": {
+      "parent": "endurance:item/reinforced_glider_in_hand"
+    }
+  }
+}

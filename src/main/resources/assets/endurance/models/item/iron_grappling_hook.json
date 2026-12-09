@@ -1,0 +1,36 @@
+{
+  "loader": "neoforge:separate_transforms",
+  "gui_light": "front",
+  "base": {
+    "parent": "minecraft:item/handheld",
+    "textures": {
+      "layer0": "endurance:item/iron_grappling_hook"
+    }
+  },
+  "textures": {
+    "layer0": "endurance:item/iron_grappling_hook",
+    "particle": "#layer0"
+  },
+  "perspectives": {
+    "firstperson_righthand": {
+      "parent": "endurance:item/equipment/held/iron_grappling_hook"
+    },
+    "firstperson_lefthand": {
+      "parent": "endurance:item/equipment/held/iron_grappling_hook"
+    },
+    "thirdperson_righthand": {
+      "parent": "endurance:item/equipment/held/iron_grappling_hook"
+    },
+    "thirdperson_lefthand": {
+      "parent": "endurance:item/equipment/held/iron_grappling_hook"
+    }
+  },
+  "overrides": [
+    {
+      "predicate": {
+        "endurance:deployed": 1
+      },
+      "model": "endurance:item/deployed_grappling_hook"
+    }
+  ]
+}

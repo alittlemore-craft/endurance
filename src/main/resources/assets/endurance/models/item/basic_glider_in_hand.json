@@ -1,0 +1,9 @@
+{
+  "parent": "endurance:item/glider_folded",
+  "textures": {
+    "canvas": "endurance:item/glider/canvas",
+    "binding": "minecraft:block/brown_wool",
+    "frame": "minecraft:block/stripped_oak_log",
+    "particle": "#canvas"
+  }
+}
