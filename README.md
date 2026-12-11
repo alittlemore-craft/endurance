@@ -29,6 +29,8 @@ Adds new ways to climb, descend, and cross terrain, with a shared stamina system
   and hook onto moving blocks with **Sable**. Add **Create Aeronautics**
   alongside both to use stamina when hanging from handles or riding ropes.
 
+[Glider descent chart](docs/media/glider-descent.svg)
+
 ## Play
 
 **Minecraft 1.21.1 · NeoForge 21.1.248 · Java 21.** Install the mod on both the
