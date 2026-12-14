@@ -28,6 +28,7 @@ import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.event.entity.living.LivingDeathEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerEvent;
 import org.jetbrains.annotations.Nullable;
+import org.joml.Quaternionf;
 
 @EventBusSubscriber(modid = "endurance")
 public final class Hooks {
@@ -43,6 +44,7 @@ public final class Hooks {
   private static final double HEAD_RADIUS = 0.13;
   private static final double DIAGONAL = Math.sqrt(0.5);
   private static final int FLIGHT_STEPS = 4;
+  private static final double REEL_VISUAL_MARGIN = 0.09;
   private static final int INPUT_TIMEOUT = 8;
   private static final double LEDGE_REACH = 0.25;
   private static final double LEDGE_LIFT = 0.22;
@@ -325,6 +327,7 @@ public final class Hooks {
       return false;
     }
     deployment.anchor = impact.contact();
+    deployment.localRotation = deployment.anchor.localRotation(deployment.velocity);
     deployment.velocity = Vec3.ZERO;
     deployment.stack.hurtAndBreak(
         1,
@@ -507,35 +510,42 @@ public final class Hooks {
         player, local, player.getBoundingBox(), player.level(), List.of());
   }
 
-  static void prepareTravel(Player player, List<Vec3> points, double length, double reelStep) {
+  static void prepareTravel(
+      Player player, List<Vec3> points, double length, double reelStep, Vec3 pivotMotion) {
     Vec3 pivot = points.getFirst();
     Vec3 motion = geometry.toWorldMotion(player, player.getDeltaMovement());
     double radius = Math.max(0, length - RopePath.length(pivot, points));
+    // The chain becomes taut relative to the pivot at the start of this step.
+    Vec3 offset = eye(player).subtract(pivot).add(pivotMotion);
     Vec3 adjusted =
         HookSwing.prepareTravel(
-            motion, eye(player).subtract(pivot), radius, reelStep, !player.onGround());
-    player.setDeltaMovement(geometry.toPlayerMotion(player, adjusted));
+            motion.subtract(pivotMotion), offset, radius, reelStep, !player.onGround());
+    player.setDeltaMovement(geometry.toPlayerMotion(player, adjusted.add(pivotMotion)));
   }
 
-  static void finishTravel(Player player, List<Vec3> points, double length) {
+  static void finishTravel(Player player, List<Vec3> points, double length, Vec3 pivotMotion) {
     Vec3 correction = correction(player, eye(player), points, length);
     if (correction == null) return;
     if (correction.lengthSqr() > 1.0E-8) player.setPos(player.position().add(correction));
     Vec3 pivot = points.getFirst();
     Vec3 motion = geometry.toWorldMotion(player, player.getDeltaMovement());
     double radius = Math.max(0, length - RopePath.length(pivot, points));
-    Vec3 retained = HookSwing.keepTangent(motion, eye(player).subtract(pivot), radius);
+    Vec3 retained =
+        HookSwing.keepTangent(motion.subtract(pivotMotion), eye(player).subtract(pivot), radius)
+            .add(pivotMotion);
     player.setDeltaMovement(geometry.toPlayerMotion(player, retained));
   }
 
   public static void beforeServerTravel(ServerPlayer player) {
     Deployment deployment = serverSwing(player);
-    if (deployment != null) prepareTravel(player, deployment.travelPoints, deployment.length, 0);
+    if (deployment != null)
+      prepareTravel(player, deployment.travelPoints, deployment.length, 0, Vec3.ZERO);
   }
 
   public static void afterServerTravel(ServerPlayer player) {
     Deployment deployment = serverSwing(player);
-    if (deployment != null) finishTravel(player, deployment.travelPoints, deployment.length);
+    if (deployment != null)
+      finishTravel(player, deployment.travelPoints, deployment.length, Vec3.ZERO);
   }
 
   private static @Nullable Deployment serverSwing(ServerPlayer player) {
@@ -574,7 +584,14 @@ public final class Hooks {
   private static void send(ServerPlayer player, Deployment deployment) {
     List<Vec3> points = deployment.rope.points(deployment.head);
     // Both travel ticks use the last routed rope. The server retraces it at the accepted position.
-    if (deployment.anchored()) deployment.travelPoints = points;
+    Vec3 supportReach = null;
+    if (deployment.anchored()) {
+      deployment.travelPoints = points;
+      // Predicted and interpolated players can both be out of step with a moving pivot.
+      if (loadBearing(player, points, deployment.length - REEL_VISUAL_MARGIN)) {
+        supportReach = points.getFirst().subtract(eye(player)).normalize();
+      }
+    }
     HookNetwork.snapshot(
         player,
         new HookNetwork.Snapshot(
@@ -583,9 +600,12 @@ public final class Hooks {
             deployment.hand,
             deployment.headItem,
             points,
+            deployment.rope.movingPoints(deployment.anchor),
+            deployment.localRotation,
             deployment.anchored(),
             deployment.length,
             deployment.velocity,
+            supportReach,
             deployment.acknowledgedInput));
   }
 
@@ -601,9 +621,12 @@ public final class Hooks {
               deployment.hand,
               deployment.headItem,
               List.of(),
+              List.of(),
+              null,
               false,
               0,
               Vec3.ZERO,
+              null,
               deployment.acknowledgedInput));
       if (broken) {
         deployment.level.playSound(
@@ -651,6 +674,7 @@ public final class Hooks {
     private Vec3 previousEye;
     private Vec3 velocity;
     private @Nullable HookGeometry.Attachment anchor;
+    private @Nullable Quaternionf localRotation;
     private double length;
     private int inputTick = -INPUT_TIMEOUT;
     private int acknowledgedInput;

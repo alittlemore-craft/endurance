@@ -15,9 +15,8 @@ import net.minecraft.world.phys.Vec3;
 
 /** Client pose of the hand supporting a player's weight on the chain. */
 public final class HookHangingPose {
+  private static final int SLACK_GRACE_TICKS = 4;
   private static final Map<AbstractClientPlayer, State> STATES = new WeakHashMap<>();
-  // Local reel prediction can run just ahead of the server's visible rope length.
-  private static final double REEL_VISUAL_MARGIN = 0.09;
 
   private HookHangingPose() {}
 
@@ -40,18 +39,31 @@ public final class HookHangingPose {
       return null;
     }
 
-    Vec3 target = frame == null ? null : suspension(player, frame.snapshot());
+    boolean hanging =
+        frame != null
+            && !player.isSleeping()
+            && !player.isSwimming()
+            && !player.onGround()
+            && Hooks.canSwing(player);
+    Vec3 target = hanging ? frame.snapshot().supportReach() : null;
     if (state == null) {
       if (target == null) return null;
       state = new State(hand, hook, player.tickCount - 1, target);
       STATES.put(player, state);
     }
     if (state.tick != player.tickCount) {
-      float step = Mth.clamp(player.tickCount - state.tick, 1, 4) * 0.25F;
       state.previousWeight = state.weight;
       state.previousReach = state.reach;
-      state.weight = Mth.clamp(state.weight + (target == null ? -step : step), 0, 1);
-      if (target != null) state.reach = target;
+      if (target != null) {
+        state.reach = target;
+        state.lastSupportedTick = player.tickCount;
+      }
+      state.weight =
+          blend(
+              state.weight,
+              player.tickCount - state.tick,
+              hanging,
+              player.tickCount - state.lastSupportedTick);
       state.tick = player.tickCount;
     }
     state.hand = hand;
@@ -65,14 +77,11 @@ public final class HookHangingPose {
     return new ArmPose(arm, state.previousReach.lerp(state.reach, partialTick).normalize(), weight);
   }
 
-  private static @Nullable Vec3 suspension(
-      AbstractClientPlayer player, HookNetwork.Snapshot snapshot) {
-    if (player.isSleeping()
-        || player.isSwimming()
-        || !Hooks.loadBearing(player, snapshot.points(), snapshot.length() - REEL_VISUAL_MARGIN)) {
-      return null;
-    }
-    return snapshot.points().getFirst().subtract(Hooks.eye(player)).normalize();
+  static float blend(float weight, int elapsed, boolean hanging, int ticksSinceSupport) {
+    // Movement packets can briefly arrive ahead of the corresponding ship positions.
+    boolean supported = hanging && ticksSinceSupport <= SLACK_GRACE_TICKS;
+    float step = Mth.clamp(elapsed, 1, 4) * 0.25F;
+    return Mth.clamp(weight + (supported ? step : -step), 0, 1);
   }
 
   private static boolean nativeAction(AbstractClientPlayer player, InteractionHand hand) {
@@ -136,6 +145,7 @@ public final class HookHangingPose {
     private InteractionHand hand;
     private final HookItem hook;
     private int tick;
+    private int lastSupportedTick;
     private float previousWeight;
     private float weight;
     private Vec3 previousReach;

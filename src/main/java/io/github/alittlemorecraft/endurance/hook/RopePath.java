@@ -3,10 +3,10 @@ package io.github.alittlemorecraft.endurance.hook;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
-import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.phys.shapes.CollisionContext;
+import org.jetbrains.annotations.Nullable;
 
 final class RopePath {
   static final int MAX_BENDS = 16;
@@ -47,19 +47,21 @@ final class RopePath {
 
   static List<Vec3> visualRoute(
       HookGeometry geometry,
-      Player player,
+      Level level,
+      CollisionContext context,
       Vec3 eye,
       Vec3 grip,
       List<Vec3> sampledPath,
-      Vec3 socket) {
-    var level = player.level();
-    var context = CollisionContext.of(player);
+      Vec3 socket,
+      boolean moving) {
     Vec3 start = visibleEndpoint(geometry, level, context, eye, grip);
     Vec3 end = visibleEndpoint(geometry, level, context, sampledPath.getLast(), socket);
     var path = new RopePath();
     for (int index = 0; index < sampledPath.size() - 1; index++) {
       path.bends.add(new VisualBend(sampledPath.get(index)));
     }
+    // The rendered grip and socket can clear an edge before the server eye and impact do.
+    if (moving) path.simplify(geometry, level, context, start, end);
     int segments = path.traceSegments(geometry, level, context, start, end);
     var visible = new ArrayList<Vec3>(segments + 1);
     visible.add(start);
@@ -160,6 +162,17 @@ final class RopePath {
 
   Vec3 fromHead(Vec3 start) {
     return bends.isEmpty() ? start : bends.getLast().world();
+  }
+
+  List<HookGeometry.MovingPoint> movingPoints(@Nullable HookGeometry.Attachment anchor) {
+    var moving = new ArrayList<HookGeometry.MovingPoint>();
+    for (int i = 0; i <= bends.size(); i++) {
+      var contact = i == bends.size() ? anchor : bends.get(i);
+      if (contact == null) break;
+      var point = contact.movingPoint(i);
+      if (point != null) moving.add(point);
+    }
+    return List.copyOf(moving);
   }
 
   List<Vec3> points(Vec3 head) {

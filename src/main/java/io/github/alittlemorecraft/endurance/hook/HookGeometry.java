@@ -2,6 +2,7 @@ package io.github.alittlemorecraft.endurance.hook;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.UUID;
 import java.util.function.Function;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction.Axis;
@@ -15,6 +16,7 @@ import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.phys.shapes.CollisionContext;
 import net.minecraft.world.phys.shapes.VoxelShape;
 import org.jetbrains.annotations.Nullable;
+import org.joml.Quaternionf;
 
 /** Coordinate and collision adapter for the terrain and independently moving bodies. */
 public interface HookGeometry {
@@ -254,7 +256,23 @@ public interface HookGeometry {
     return new Vec3(coordinates[0], coordinates[1], coordinates[2]);
   }
 
+  record MovingPoint(int index, UUID ship, Vec3 local, Vec3 motion) {}
+
+  record RenderPoint(Vec3 position, Quaternionf orientation) {}
+
+  default @Nullable RenderPoint renderPoint(Level level, MovingPoint point) {
+    return null;
+  }
+
   interface Attachment {
+    default @Nullable MovingPoint movingPoint(int index) {
+      return null;
+    }
+
+    default @Nullable Quaternionf localRotation(Vec3 velocity) {
+      return null;
+    }
+
     @Nullable
     Vec3 world();
 

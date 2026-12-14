@@ -1,6 +1,7 @@
 package io.github.alittlemorecraft.endurance.compat;
 
 import dev.ryanhcode.sable.Sable;
+import dev.ryanhcode.sable.api.sublevel.SubLevelContainer;
 import dev.ryanhcode.sable.companion.math.BoundingBox3d;
 import dev.ryanhcode.sable.companion.math.Pose3dc;
 import dev.ryanhcode.sable.sublevel.ClientSubLevel;
@@ -20,6 +21,7 @@ import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.phys.shapes.CollisionContext;
 import net.minecraft.world.phys.shapes.Shapes;
 import org.jetbrains.annotations.Nullable;
+import org.joml.Quaternionf;
 
 public final class SableHookGeometry implements HookGeometry {
   @Override
@@ -124,6 +126,17 @@ public final class SableHookGeometry implements HookGeometry {
     return HookGeometry.blockHit(level, hit, from, to, context, attach);
   }
 
+  @Override
+  public @Nullable RenderPoint renderPoint(Level level, MovingPoint point) {
+    var container = SubLevelContainer.getContainer(level);
+    if (container == null) return null;
+    var ship = container.getSubLevel(point.ship());
+    if (ship == null || ship.isRemoved()) return null;
+    var pose = tracePose(ship);
+    return new RenderPoint(
+        pose.transformPosition(point.local()), new Quaternionf(pose.orientation()));
+  }
+
   private static Pose3dc tracePose(SubLevel ship) {
     return ship instanceof ClientSubLevel client ? client.renderPose() : ship.logicalPose();
   }
@@ -141,6 +154,23 @@ public final class SableHookGeometry implements HookGeometry {
   private record Contact(
       Level level, @Nullable SubLevel ship, BlockPos block, BlockState state, Vec3 local)
       implements Attachment {
+    @Override
+    public @Nullable MovingPoint movingPoint(int index) {
+      if (ship == null) return null;
+      Vec3 motion = world().subtract(ship.lastPose().transformPosition(local));
+      return new MovingPoint(index, ship.getUniqueId(), local, motion);
+    }
+
+    @Override
+    public @Nullable Quaternionf localRotation(Vec3 velocity) {
+      if (ship == null) return null;
+      var rotation = new Quaternionf(ship.logicalPose().orientation()).conjugate();
+      if (velocity.lengthSqr() < 1.0E-10) return rotation;
+      return rotation.mul(
+          new Quaternionf()
+              .rotationTo(0, 1, 0, (float) velocity.x, (float) velocity.y, (float) velocity.z));
+    }
+
     @Override
     public Vec3 world() {
       return ship == null ? local : tracePose(ship).transformPosition(local);

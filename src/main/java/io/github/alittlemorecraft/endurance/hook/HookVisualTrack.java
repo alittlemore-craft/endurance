@@ -2,7 +2,9 @@ package io.github.alittlemorecraft.endurance.hook;
 
 import java.util.ArrayList;
 import java.util.List;
+import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.Vec3;
+import org.jetbrains.annotations.Nullable;
 import org.joml.Quaternionf;
 import org.joml.Quaternionfc;
 import org.joml.Vector3f;
@@ -61,6 +63,29 @@ final class HookVisualTrack {
     }
     path.add(from.path().getLast().lerp(target.path().getLast(), alpha));
     return new Pose(path, new Quaternionf(from.rotation()).slerp(target.rotation(), (float) alpha));
+  }
+
+  Pose sample(
+      long now,
+      Level level,
+      HookGeometry geometry,
+      List<HookGeometry.MovingPoint> moving,
+      @Nullable Quaternionfc localRotation) {
+    Pose pose = sample(now);
+    if (moving.isEmpty()) return pose;
+    // Interpolate the free tip only. The hull already has its own render clock.
+    var path = new ArrayList<>(target.path());
+    if (localRotation == null) path.set(path.size() - 1, pose.path().getLast());
+    Quaternionfc rotation = pose.rotation();
+    for (var contact : moving) {
+      var rendered = geometry.renderPoint(level, contact);
+      if (rendered == null) continue;
+      path.set(contact.index(), rendered.position());
+      if (contact.index() == path.size() - 1 && localRotation != null) {
+        rotation = new Quaternionf(rendered.orientation()).mul(localRotation);
+      }
+    }
+    return new Pose(path, rotation);
   }
 
   private static Vec3 direction(Vec3 vector, Vec3 fallback) {

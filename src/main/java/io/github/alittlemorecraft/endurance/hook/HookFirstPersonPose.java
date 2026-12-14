@@ -3,16 +3,19 @@ package io.github.alittlemorecraft.endurance.hook;
 import com.mojang.blaze3d.vertex.PoseStack;
 import io.github.alittlemorecraft.endurance.compat.EmfHookPose;
 import io.github.alittlemorecraft.endurance.compat.EmfHookSupport;
+import javax.annotation.Nullable;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.model.PlayerModel;
 import net.minecraft.client.model.geom.ModelPart;
 import net.minecraft.client.model.geom.PartPose;
 import net.minecraft.client.player.AbstractClientPlayer;
+import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.RenderType;
 import net.minecraft.client.renderer.entity.player.PlayerRenderer;
 import net.minecraft.client.renderer.texture.OverlayTexture;
 import net.minecraft.client.resources.PlayerSkin;
+import net.minecraft.util.Mth;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.HumanoidArm;
 import net.minecraft.world.entity.player.PlayerModelPart;
@@ -20,6 +23,7 @@ import net.minecraft.world.item.ItemDisplayContext;
 import net.minecraft.world.item.ItemStack;
 import org.joml.Quaternionf;
 import org.joml.Vector3f;
+import org.joml.Vector4f;
 
 public final class HookFirstPersonPose {
   private HookFirstPersonPose() {}
@@ -54,28 +58,9 @@ public final class HookFirstPersonPose {
     Minecraft game = Minecraft.getInstance();
     boolean right = arm == HumanoidArm.RIGHT;
     int side = right ? 1 : -1;
-    float weight = hanging.weight();
-    var cameraRotation = new Quaternionf(game.gameRenderer.getMainCamera().rotation()).conjugate();
-    Vector3f reach = hanging.reach().toVector3f().rotate(cameraRotation);
-    matrices.translate(
-        (-side * 0.21F + reach.x * 0.12F) * weight,
-        (0.55F + reach.y * 0.14F) * weight,
-        -0.07F * weight);
-    float scale = 1 - 0.14F * weight;
-    matrices.scale(scale, scale, scale);
+    Vector3f reach = lift(matrices, hanging, side);
     if (player.isInvisible()) return;
-
-    ItemDisplayContext context =
-        right
-            ? ItemDisplayContext.FIRST_PERSON_RIGHT_HAND
-            : ItemDisplayContext.FIRST_PERSON_LEFT_HAND;
-    var item =
-        game.getItemRenderer()
-            .getModel(stack, player.level(), player, player.getId() + context.ordinal());
-    var itemPose = new PoseStack();
-    item.applyTransform(context, itemPose, !right);
-    // Center of the wooden handle, 4 model pixels above the base plane.
-    Vector3f grip = itemPose.last().pose().transformPosition(0, -0.25F, 0, new Vector3f());
+    Vector3f grip = grip(itemTransform(player, stack, right));
     var renderer = (PlayerRenderer) game.getEntityRenderDispatcher().getRenderer(player);
     var model = renderer.getModel();
     var skin = player.getSkin();
@@ -108,6 +93,72 @@ public final class HookFirstPersonPose {
     } finally {
       matrices.popPose();
     }
+    tilt(matrices, grip, hanging.weight());
+  }
+
+  // The world pass draws the chain before the hand pass can capture this frame's lift.
+  static Vector4f socket(
+      LocalPlayer player,
+      InteractionHand hand,
+      float partialTick,
+      @Nullable HookHangingPose.ArmPose hanging,
+      Vector4f socket) {
+    boolean right = arm(player, hand) == HumanoidArm.RIGHT;
+    int side = right ? 1 : -1;
+    var pose = new PoseStack();
+    float pitch =
+        player.getViewXRot(partialTick) - Mth.lerp(partialTick, player.xBobO, player.xBob);
+    float yaw = player.getViewYRot(partialTick) - Mth.lerp(partialTick, player.yBobO, player.yBob);
+    pose.mulPose(
+        new Quaternionf()
+            .rotationX(pitch * 0.1F * Mth.DEG_TO_RAD)
+            .rotateY(yaw * 0.1F * Mth.DEG_TO_RAD));
+    // ItemInHandRenderer's equipped, non-swinging position.
+    pose.translate(side * 0.56F, -0.52F, -0.72F);
+    var model = itemTransform(player, player.getItemInHand(hand), right);
+    if (hanging != null) {
+      lift(pose, hanging, side);
+      tilt(pose, grip(model), hanging.weight());
+    }
+    Vector4f point = model.last().pose().transform(new Vector4f(socket).sub(0.5F, 0.5F, 0.5F, 0));
+    return pose.last().pose().transform(point);
+  }
+
+  private static Vector3f lift(PoseStack matrices, HookHangingPose.ArmPose hanging, int side) {
+    Minecraft game = Minecraft.getInstance();
+    float weight = hanging.weight();
+    var cameraRotation = new Quaternionf(game.gameRenderer.getMainCamera().rotation()).conjugate();
+    Vector3f reach = hanging.reach().toVector3f().rotate(cameraRotation);
+    matrices.translate(
+        (-side * 0.21F + reach.x * 0.12F) * weight,
+        (0.55F + reach.y * 0.14F) * weight,
+        -0.07F * weight);
+    float scale = 1 - 0.14F * weight;
+    matrices.scale(scale, scale, scale);
+    return reach;
+  }
+
+  private static PoseStack itemTransform(
+      AbstractClientPlayer player, ItemStack stack, boolean right) {
+    Minecraft game = Minecraft.getInstance();
+    ItemDisplayContext context =
+        right
+            ? ItemDisplayContext.FIRST_PERSON_RIGHT_HAND
+            : ItemDisplayContext.FIRST_PERSON_LEFT_HAND;
+    var item =
+        game.getItemRenderer()
+            .getModel(stack, player.level(), player, player.getId() + context.ordinal());
+    var itemPose = new PoseStack();
+    item.applyTransform(context, itemPose, !right);
+    return itemPose;
+  }
+
+  private static Vector3f grip(PoseStack itemPose) {
+    // Center of the wooden handle, 4 model pixels above the base plane.
+    return itemPose.last().pose().transformPosition(0, -0.25F, 0, new Vector3f());
+  }
+
+  private static void tilt(PoseStack matrices, Vector3f grip, float weight) {
     // Turn the shaft across the palm while keeping its contact point fixed.
     var tilt = new Quaternionf().rotationX((float) Math.toRadians(-43 * weight));
     matrices.rotateAround(tilt, grip.x, grip.y, grip.z);

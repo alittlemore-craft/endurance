@@ -1,7 +1,8 @@
 # Release a mod
 
-Keep the version in `gradle.properties`. Use plain `MAJOR.MINOR.PATCH` and a
-matching `## X.Y.Z` section in `CHANGELOG.md`. Use patches for ordinary releases
+Keep the version in `gradle.properties`. Use plain `MAJOR.MINOR.PATCH` and update
+the matching `## X.Y.Z` sections in `CHANGELOG.md` and `CHANGELOG.ru.md` together.
+Keep their facts and player instructions equivalent. Use patches for ordinary releases
 within the current milestone, minors for project milestones and majors for a
 new compatibility generation. Document breaking API, save and network changes
 explicitly, along with Minecraft and loader compatibility. Keep the mod ID and

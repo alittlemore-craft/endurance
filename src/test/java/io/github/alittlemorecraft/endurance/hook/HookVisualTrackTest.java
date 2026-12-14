@@ -1,15 +1,20 @@
 package io.github.alittlemorecraft.endurance.hook;
 
 import java.util.List;
+import java.util.UUID;
+import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.Vec3;
+import org.joml.Quaternionf;
 
 public final class HookVisualTrackTest {
   private HookVisualTrackTest() {}
 
   public static void main(String[] args) {
+    keepGripAcrossMovementBursts();
     topologyChangeKeepsTheHeadContinuous();
     packetBurstKeepsTheRenderedPoseContinuous();
     rangeTurnRotatesAlongAnArc();
+    attachedHeadAndCornerFollowTheHullBetweenPackets();
   }
 
   private static void topologyChangeKeepsTheHeadContinuous() {
@@ -59,6 +64,53 @@ public final class HookVisualTrackTest {
     require(Math.abs(half.dot(outgoing)) < 1.0E-6, "Halfway through the visible turn");
     require(Math.abs(half.length() - 1) < 1.0E-6, "No degenerate direction");
     require(end.dot(outgoing) < -0.999, "Faces the return trajectory");
+  }
+
+  private static void attachedHeadAndCornerFollowTheHullBetweenPackets() {
+    var hull = UUID.randomUUID();
+    Vec3 tip = new Vec3(8, 1, 0);
+    Vec3 bend = new Vec3(6, 0, 0);
+    Vec3 terrain = new Vec3(2, 2, 0);
+    var contacts =
+        List.of(
+            new HookGeometry.MovingPoint(1, hull, bend, Vec3.ZERO),
+            new HookGeometry.MovingPoint(2, hull, tip, Vec3.ZERO));
+    var track = HookVisualTrack.start(List.of(bend, tip), new Vec3(0, 1, 0), 0);
+    track =
+        track.receive(List.of(terrain, bend.add(1, 0, 0), tip.add(1, 0, 0)), Vec3.ZERO, 50_000_000);
+    var moving =
+        new HookGeometry() {
+          @Override
+          public RenderPoint renderPoint(Level level, MovingPoint point) {
+            require(point.ship().equals(hull), "Contact belongs to its ship");
+            return new RenderPoint(
+                new Vec3(-point.local().y, point.local().x, point.local().z).add(0.5, 0, 0),
+                new Quaternionf().rotationZ((float) Math.PI / 2));
+          }
+        };
+    var pose = track.sample(75_000_000, null, moving, contacts, new Quaternionf());
+    require(pose.path().getFirst().equals(terrain), "Terrain stays fixed");
+    require(
+        pose.path().get(1).distanceTo(new Vec3(.5, 6, 0)) < 1.0E-5,
+        "Corner follows the rendered hull");
+    require(
+        pose.path().getLast().distanceTo(new Vec3(-.5, 8, 0)) < 1.0E-5,
+        "Tip follows the same hull");
+    require(pose.heading().x < -.999, "Impact orientation turns with the ship");
+  }
+
+  private static void keepGripAcrossMovementBursts() {
+    float weight = 1;
+    for (int gap : new int[] {1, 2, 0, 1, 2, 3, 0, 1, 2, 3, 4, 0}) {
+      weight = HookHangingPose.blend(weight, 1, true, gap);
+      require(weight == 1, "A brief movement burst must not lower the supporting hand");
+    }
+    require(HookHangingPose.blend(weight, 1, false, 1) < weight, "Release starts immediately");
+    for (int gap = 1; gap <= 12; gap++) {
+      weight = HookHangingPose.blend(weight, 1, true, gap);
+    }
+    require(weight == 0, "Sustained slack lowers the hand");
+    require(HookHangingPose.blend(weight, 1, true, 0) > 0, "Tension raises the hand again");
   }
 
   private static void require(boolean condition, String message) {

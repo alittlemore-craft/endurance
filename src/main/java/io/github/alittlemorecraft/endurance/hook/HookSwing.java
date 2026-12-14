@@ -38,7 +38,8 @@ final class HookSwing {
     if (taut) {
       if (followsPayout) radial = Math.max(radial, reelStep);
       radial = Math.min(radial, Math.max(0, radius - distance));
-      if (reelStep < 0) radial = Math.min(radial, reelStep);
+      // A corrected length can leave part of the next winding step slack.
+      if (reelStep < 0) radial = Math.min(radial, Math.max(reelStep, radius - distance));
     }
     return tangent.add(outward.scale(radial));
   }

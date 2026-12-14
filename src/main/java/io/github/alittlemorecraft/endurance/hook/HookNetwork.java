@@ -14,6 +14,8 @@ import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.network.PacketDistributor;
 import net.neoforged.neoforge.network.event.RegisterPayloadHandlersEvent;
+import org.jetbrains.annotations.Nullable;
+import org.joml.Quaternionf;
 
 @EventBusSubscriber(modid = "endurance")
 final class HookNetwork {
@@ -21,7 +23,7 @@ final class HookNetwork {
 
   @SubscribeEvent
   public static void register(RegisterPayloadHandlersEvent event) {
-    var registrar = event.registrar("2");
+    var registrar = event.registrar("4");
     registrar.playToServer(
         Controls.TYPE,
         Controls.CODEC,
@@ -66,9 +68,12 @@ final class HookNetwork {
       InteractionHand hand,
       ResourceLocation head,
       List<Vec3> points,
+      List<HookGeometry.MovingPoint> moving,
+      @Nullable Quaternionf localRotation,
       boolean anchored,
       double length,
       Vec3 velocity,
+      @Nullable Vec3 supportReach,
       int acknowledgedInput)
       implements CustomPacketPayload {
     static final Type<Snapshot> TYPE = new Type<>(Hooks.id("hook_snapshot"));
@@ -82,9 +87,22 @@ final class HookNetwork {
       buffer.writeResourceLocation(snapshot.head);
       buffer.writeVarInt(snapshot.points.size());
       for (Vec3 point : snapshot.points) buffer.writeVec3(point);
+      buffer.writeVarInt(snapshot.moving.size());
+      for (var point : snapshot.moving) {
+        buffer.writeVarInt(point.index());
+        buffer.writeUUID(point.ship());
+        buffer.writeVec3(point.local());
+        buffer.writeVec3(point.motion());
+      }
+      buffer.writeNullable(
+          snapshot.localRotation, (buf, rotation) -> buf.writeQuaternion(rotation));
       buffer.writeBoolean(snapshot.anchored);
       buffer.writeDouble(snapshot.length);
-      buffer.writeVec3(snapshot.velocity);
+      if (snapshot.anchored) {
+        buffer.writeNullable(snapshot.supportReach, (buf, reach) -> buf.writeVec3(reach));
+      } else {
+        buffer.writeVec3(snapshot.velocity);
+      }
       buffer.writeVarInt(snapshot.acknowledgedInput);
     }
 
@@ -99,15 +117,33 @@ final class HookNetwork {
       }
       List<Vec3> points = new ArrayList<>(size);
       for (int index = 0; index < size; index++) points.add(buffer.readVec3());
+      int count = buffer.readVarInt();
+      if (count < 0 || count > size) throw new DecoderException("Invalid moving contact count");
+      var moving = new ArrayList<HookGeometry.MovingPoint>(count);
+      int previous = -1;
+      for (int i = 0; i < count; i++) {
+        int index = buffer.readVarInt();
+        if (index <= previous || index >= size)
+          throw new DecoderException("Invalid moving contact index");
+        moving.add(
+            new HookGeometry.MovingPoint(
+                index, buffer.readUUID(), buffer.readVec3(), buffer.readVec3()));
+        previous = index;
+      }
+      Quaternionf rotation = buffer.readNullable(buf -> buf.readQuaternion());
+      boolean anchored = buffer.readBoolean();
       return new Snapshot(
           owner,
           dimension,
           hand,
           head,
           List.copyOf(points),
-          buffer.readBoolean(),
+          List.copyOf(moving),
+          rotation,
+          anchored,
           buffer.readDouble(),
-          buffer.readVec3(),
+          anchored ? Vec3.ZERO : buffer.readVec3(),
+          anchored ? buffer.readNullable(buf -> buf.readVec3()) : null,
           buffer.readVarInt());
     }
 

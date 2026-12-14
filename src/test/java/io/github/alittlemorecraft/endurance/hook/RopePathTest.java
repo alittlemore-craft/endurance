@@ -18,6 +18,7 @@ public final class RopePathTest {
     floatingBlocksKeepTheOverheadRouteAsTheHeadDrops(0.6);
     straighteningMustClearTheOtherBlock();
     movingContactUpdatesItsWorldPoint();
+    renderedGripClearsTheMovingEdgeBeforeTheEye();
     fullReachKeepsTangentialMomentum();
   }
 
@@ -141,6 +142,24 @@ public final class RopePathTest {
     require(
         changed.distanceTo(previous.add(0, 0.2, 0)) < 0.000001,
         "Stored bend follows the body's current pose");
+  }
+
+  private static void renderedGripClearsTheMovingEdgeBeforeTheEye() {
+    var beam = new TestGeometry(new AABB(1.5, -2, -0.5, 2.5, 0, 0.5));
+    Vec3 eye = new Vec3(3.3, -4.2, 0);
+    Vec3 grip = new Vec3(3, -4.7, 0);
+    Vec3 tip = new Vec3(0, -0.025, 0);
+    Vec3 socket = tip.add(0, -0.28125, 0);
+    var path = new RopePath();
+    require(path.trace(beam, null, null, eye, tip), "The eye path goes under the beam");
+    var points = path.points(tip);
+    require(points.size() == 2, "The server still needs the corner");
+    var clear = RopePath.visualRoute(beam, null, null, eye, grip, points, socket, true);
+    require(clear.equals(List.of(grip, socket)), "The grip has a direct path to the socket");
+    beam.offset = new Vec3(-0.5, 0, 0);
+    var bent = RopePath.visualRoute(beam, null, null, eye, grip, path.points(tip), socket, true);
+    require(bent.size() == 3, "An obstructed grip keeps its bend");
+    require(bent.get(1).equals(path.fromPlayer(tip)), "The bend stays on the moving edge");
   }
 
   private static void fullReachKeepsTangentialMomentum() {

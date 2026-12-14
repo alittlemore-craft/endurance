@@ -1,5 +1,15 @@
 # Changelog
 
+[Русский](CHANGELOG.ru.md)
+
+## 0.1.2
+
+- Hook heads and chain bends stay aligned with moving and turning Sable ships.
+- Reeling in and paying out on moving ships now account for the motion of the attachment point.
+- The hook hand stays raised while the chain supports you on a moving ship.
+- The chain follows the grip as you raise or lower the hook or switch back to first person.
+- Update Endurance on both the client and the server. The hook network protocol has changed.
+
 ## 0.1.1
 
 - The chain stays attached to the grip when you swap hands with a deployed hook.

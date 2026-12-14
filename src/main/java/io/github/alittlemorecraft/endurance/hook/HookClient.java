@@ -28,6 +28,7 @@ import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemDisplayContext;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.phys.Vec3;
+import net.minecraft.world.phys.shapes.CollisionContext;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
@@ -181,23 +182,17 @@ public final class HookClient {
     var player = minecraft.player;
     if (player == null) return;
     if (!minecraft.options.keyUse.isDown()) useHeld = false;
-    Frame frame = FRAMES.get(player.getId());
-    boolean jump = JUMP.isDown();
-    boolean edge = jump && !jumpHeld;
-    jumpHeld = jump;
-    if (frame == null || !frame.snapshot.anchored()) return;
-    HookLocalTravel.send(
-        player,
-        minecraft.screen == null && REEL_IN.isDown(),
-        minecraft.screen == null && REEL_OUT.isDown(),
-        minecraft.screen == null && edge);
   }
 
   @SubscribeEvent
   public static void motionInput(MovementInputUpdateEvent event) {
     Minecraft minecraft = Minecraft.getInstance();
     if (event.getEntity() != minecraft.player) return;
-    Frame frame = FRAMES.get(event.getEntity().getId());
+    var player = minecraft.player;
+    Frame frame = FRAMES.get(player.getId());
+    boolean jump = JUMP.isDown();
+    boolean edge = jump && !jumpHeld;
+    jumpHeld = jump;
     if (frame == null || !frame.snapshot.anchored()) return;
     if (consumes(minecraft.options.keyShift)) event.getInput().shiftKeyDown = false;
     if (consumes(minecraft.options.keySprint)) event.getEntity().setSprinting(false);
@@ -206,6 +201,12 @@ public final class HookClient {
         && HookLocalTravel.canJump(minecraft.player)) {
       event.getInput().jumping = false;
     }
+    // Pair the reel command with the position predicted by this same travel step.
+    HookLocalTravel.send(
+        player,
+        minecraft.screen == null && REEL_IN.isDown(),
+        minecraft.screen == null && REEL_OUT.isDown(),
+        minecraft.screen == null && edge);
   }
 
   private static boolean consumes(KeyMapping vanillaKey) {
@@ -250,7 +251,7 @@ public final class HookClient {
   public static void captureSocket(ItemStack stack, ItemDisplayContext context, PoseStack pose) {
     if (!(stack.getItem() instanceof HookItem)) return;
     if (context.firstPerson()) {
-      Player player = Minecraft.getInstance().player;
+      var player = Minecraft.getInstance().player;
       if (player == null || !deployed(player, stack)) return;
       Vector4f socket =
           new Matrix4f(RenderSystem.getModelViewMatrix())
@@ -260,7 +261,17 @@ public final class HookClient {
       float depth = -socket.z / socket.w;
       if (clip.isFinite() && clip.w > 0 && Float.isFinite(depth) && depth > 0) {
         var frame = FRAMES.get(player.getId());
-        handSocket = new HandSocket(player.getId(), visualHand(player, frame), clip, depth, tick);
+        var poseNow =
+            HookHangingPose.sample(
+                player, Minecraft.getInstance().getTimer().getGameTimeDeltaPartialTick(false));
+        handSocket =
+            new HandSocket(
+                player.getId(),
+                visualHand(player, frame),
+                clip,
+                depth,
+                tick,
+                poseNow == null ? 0 : poseNow.weight());
       }
     } else if (renderingOwner != null
         && (context == ItemDisplayContext.THIRD_PERSON_LEFT_HAND
@@ -304,13 +315,28 @@ public final class HookClient {
     for (Frame frame : FRAMES.values()) {
       if (!(level.getEntity(frame.snapshot.owner()) instanceof Player player)) continue;
       Vec3 grip = grip(minecraft, camera, player, visualHand(player, frame), partial);
-      var pose = frame.motion.sample(now);
+      var pose =
+          frame.motion.sample(
+              now,
+              level,
+              Hooks.geometry(),
+              frame.snapshot.moving(),
+              frame.snapshot.localRotation());
       Vec3 head = pose.path().getLast();
       Vec3 direction = pose.heading();
       // All head meshes run along local +Y; the tip is 7.5 model units past the chain socket.
       Vec3 socket = head.subtract(direction.scale(0.28125));
       Vec3 eye = Hooks.geometry().toRenderWorld(player, player.getEyePosition(partial));
-      var route = RopePath.visualRoute(Hooks.geometry(), player, eye, grip, pose.path(), socket);
+      var route =
+          RopePath.visualRoute(
+              Hooks.geometry(),
+              level,
+              CollisionContext.of(player),
+              eye,
+              grip,
+              pose.path(),
+              socket,
+              !frame.snapshot.moving().isEmpty());
       var vertices = buffers.getBuffer(LINK_TYPE);
       Vec3 previous = route.getFirst();
       for (int index = 1; index < route.size(); index++) {
@@ -347,10 +373,25 @@ public final class HookClient {
         hand == InteractionHand.MAIN_HAND ? player.getMainArm() : player.getMainArm().getOpposite();
     int side = arm == HumanoidArm.RIGHT ? 1 : -1;
     if (player == minecraft.player && minecraft.options.getCameraType().isFirstPerson()) {
-      if (handSocket != null
-          && handSocket.hand == hand
-          && handSocket.owner() == player.getId()
-          && tick - handSocket.tick <= 2) {
+      var hanging = HookHangingPose.sample(minecraft.player, partial);
+      float weight = hanging == null ? 0 : hanging.weight();
+      boolean captured =
+          handSocket != null
+              && handSocket.hand == hand
+              && handSocket.owner() == player.getId()
+              && tick - handSocket.tick <= 2;
+      if ((captured ? handSocket.weight != weight : hanging != null)
+          && player.getItemInHand(hand).getItem() instanceof HookItem
+          && !player.swinging
+          && !player.isUsingItem()) {
+        var socket =
+            HookFirstPersonPose.socket(minecraft.player, hand, partial, hanging, HANDLE_SOCKET);
+        float depth = -socket.z;
+        var clip = minecraft.gameRenderer.getProjectionMatrix(70).transform(socket);
+        var offset = HookSocketProjection.worldOffset(WORLD_PROJECTION, WORLD_VIEW, clip, depth);
+        if (offset != null) return camera.getPosition().add(offset.x, offset.y, offset.z);
+      }
+      if (captured) {
         var offset =
             HookSocketProjection.worldOffset(
                 WORLD_PROJECTION, WORLD_VIEW, handSocket.clip, handSocket.depth);
@@ -447,5 +488,5 @@ public final class HookClient {
       HookNetwork.Snapshot snapshot, HookVisualTrack motion, long tick, long handSwapTick) {}
 
   private record HandSocket(
-      int owner, InteractionHand hand, Vector4f clip, float depth, long tick) {}
+      int owner, InteractionHand hand, Vector4f clip, float depth, long tick, float weight) {}
 }

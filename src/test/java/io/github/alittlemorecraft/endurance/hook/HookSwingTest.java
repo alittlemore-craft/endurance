@@ -8,6 +8,7 @@ public final class HookSwingTest {
   public static void main(String[] args) {
     tensionPreservesAndFeedsTheSwing();
     windingAndPayoutKeepTheirPace();
+    windingAfterCorrectionTakesUpSlackBeforeLifting();
     jumpCarriesTheSwing();
     chainLengthRemainsBounded();
   }
@@ -41,6 +42,19 @@ public final class HookSwingTest {
     }
     Vec3 overhead = HookSwing.prepareTravel(Vec3.ZERO, new Vec3(0, 6, 0), 6 + payOut, payOut, true);
     expect(overhead, Vec3.ZERO);
+  }
+
+  private static void windingAfterCorrectionTakesUpSlackBeforeLifting() {
+    double radius = 6 - HookItem.REEL_IN;
+    Vec3 start = new Vec3(0, -5.965, 0);
+    Vec3 travel =
+        HookSwing.prepareTravel(new Vec3(0, -.0784, 0), start, radius, -HookItem.REEL_IN, true);
+    Vec3 wound = start.add(travel);
+    expectNear(wound.length(), radius);
+    Vec3 payout =
+        HookSwing.prepareTravel(
+            Vec3.ZERO, wound, radius + HookItem.REEL_OUT, HookItem.REEL_OUT, true);
+    expectNear(payout.y, -HookItem.REEL_OUT);
   }
 
   private static void jumpCarriesTheSwing() {

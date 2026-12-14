@@ -1,6 +1,7 @@
 package io.github.alittlemorecraft.endurance.hook;
 
 import java.util.ArrayDeque;
+import java.util.ArrayList;
 import java.util.Deque;
 import java.util.List;
 import net.minecraft.client.Minecraft;
@@ -12,6 +13,7 @@ import org.jetbrains.annotations.Nullable;
 
 public final class HookLocalTravel {
   private static final int MAX_PENDING_INPUTS = 12;
+  private static final int MAX_PREDICTION_TICKS = 3;
   private static final int SNAPSHOT_TIMEOUT = 20;
   private static final Deque<ReelInput> PENDING = new ArrayDeque<>();
   private static @Nullable HookNetwork.Snapshot authoritative;
@@ -110,14 +112,15 @@ public final class HookLocalTravel {
         return;
       }
     }
-    Hooks.prepareTravel(player, ropeDuringTravel.points(), length, reelStep);
+    Hooks.prepareTravel(
+        player, ropeDuringTravel.points(), length, reelStep, ropeDuringTravel.pivotMotion());
   }
 
   public static void afterTravel(Player player) {
     if (player != Minecraft.getInstance().player || ropeDuringTravel == null) return;
     var rope = ropeDuringTravel;
     ropeDuringTravel = null;
-    Hooks.finishTravel(player, rope.points(), rope.length());
+    Hooks.finishTravel(player, rope.points(), rope.length(), rope.pivotMotion());
   }
 
   private static boolean current(LocalPlayer player, @Nullable HookNetwork.Snapshot snapshot) {
@@ -138,10 +141,23 @@ public final class HookLocalTravel {
     for (var pending : PENDING) {
       length = HookSwing.lengthAfterReel(length, maximum, pending.step());
     }
-    return new Travel(snapshot.points(), length, maximum, hook.reelSpeed(held, player.level()));
+    List<Vec3> points = snapshot.points();
+    Vec3 pivotMotion = Vec3.ZERO;
+    if (!snapshot.moving().isEmpty()) {
+      // The ship's rendered pose trails the server. Predict only outstanding travel ticks.
+      int ticks = Math.min(MAX_PREDICTION_TICKS, PENDING.size());
+      points = new ArrayList<>(points);
+      for (var contact : snapshot.moving()) {
+        int index = contact.index();
+        points.set(index, points.get(index).add(contact.motion().scale(ticks)));
+        if (index == 0 && ticks > 0 && !player.onGround()) pivotMotion = contact.motion();
+      }
+    }
+    return new Travel(points, length, maximum, hook.reelSpeed(held, player.level()), pivotMotion);
   }
 
   private record ReelInput(int sequence, double step) {}
 
-  private record Travel(List<Vec3> points, double length, double maximum, double windingSpeed) {}
+  private record Travel(
+      List<Vec3> points, double length, double maximum, double windingSpeed, Vec3 pivotMotion) {}
 }
