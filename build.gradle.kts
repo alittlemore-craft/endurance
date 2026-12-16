@@ -119,6 +119,7 @@ tasks.check { dependsOn(movementTests) }
 tasks.test { enabled = false }
 
 tasks.jar {
+  includeEmptyDirs = false
   isPreserveFileTimestamps = false
   isReproducibleFileOrder = true
   from("LICENSE") { into("META-INF") }
