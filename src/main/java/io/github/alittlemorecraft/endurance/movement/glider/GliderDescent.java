@@ -44,6 +44,11 @@ final class GliderDescent {
     return true;
   }
 
+  Phase setSteep(boolean held) {
+    if (phase == Phase.GLIDING || phase == Phase.STEEP) phase = held ? Phase.STEEP : Phase.GLIDING;
+    return phase;
+  }
+
   Phase phase() {
     return phase;
   }
@@ -51,6 +56,7 @@ final class GliderDescent {
   enum Phase {
     FOLDED,
     GLIDING,
+    STEEP,
     EMERGENCY
   }
 }

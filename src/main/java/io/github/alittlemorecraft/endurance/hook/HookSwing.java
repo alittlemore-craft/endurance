@@ -6,6 +6,8 @@ final class HookSwing {
   static final double MIN_LENGTH = 0.4;
   static final double TAUT_DISTANCE = 0.012;
 
+  private static final double STABILIZED_SWING = 0.76;
+
   private HookSwing() {}
 
   static double reelStep(boolean wind, boolean payOut, double speed) {
@@ -18,7 +20,12 @@ final class HookSwing {
   }
 
   static Vec3 prepareTravel(
-      Vec3 motion, Vec3 offset, double radius, double reelStep, boolean airborne) {
+      Vec3 motion,
+      Vec3 offset,
+      double radius,
+      double reelStep,
+      boolean airborne,
+      boolean stabilize) {
     double distance = offset.length();
     if (distance < TAUT_DISTANCE) return motion;
     Vec3 outward = offset.scale(1 / distance);
@@ -33,7 +40,7 @@ final class HookSwing {
     if (airborne) {
       // Vanilla air resistance otherwise dissipates a swing much faster than the reference.
       double swingGain = taut ? reelStep < 0 ? 1.017 : 1.047 : 1.01;
-      tangent = tangent.scale(swingGain);
+      tangent = tangent.scale(stabilize && taut && offset.y < -0.1 ? STABILIZED_SWING : swingGain);
     }
     if (taut) {
       if (followsPayout) radial = Math.max(radial, reelStep);

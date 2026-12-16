@@ -1,0 +1,14 @@
+{
+  "type": "minecraft:crafting_shapeless",
+  "ingredients": [
+    {
+      "item": "testhook:slate_head"
+    },
+    {
+      "item": "endurance:grappling_hook_handle"
+    }
+  ],
+  "result": {
+    "id": "testhook:slate_hook"
+  }
+}

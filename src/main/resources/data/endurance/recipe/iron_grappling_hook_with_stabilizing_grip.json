@@ -1,0 +1,19 @@
+{
+  "type": "minecraft:crafting_shapeless",
+  "category": "equipment",
+  "ingredients": [
+    {
+      "item": "endurance:iron_hook_head"
+    },
+    {
+      "item": "endurance:stabilizing_grappling_hook_handle"
+    }
+  ],
+  "result": {
+    "count": 1,
+    "id": "endurance:iron_grappling_hook",
+    "components": {
+      "endurance:grip": "stabilizing"
+    }
+  }
+}

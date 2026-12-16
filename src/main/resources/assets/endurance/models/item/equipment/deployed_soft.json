@@ -1,0 +1,36 @@
+{
+  "loader": "neoforge:item_layers",
+  "gui_light": "front",
+  "textures": {
+    "layer0": "endurance:item/deployed_grappling_hook",
+    "layer1": "endurance:item/deployed_soft_grip"
+  },
+  "transform": {
+    "origin": [0.71875, 0.78125, 0.5],
+    "translation": [-0.21875, -0.20625, 0],
+    "rotation": [0, 0, 33.69],
+    "scale": 0.48
+  },
+  "display": {
+    "thirdperson_righthand": {
+      "rotation": [78, 12, 10],
+      "translation": [0, 0.25, 2.1],
+      "scale": [0.85, 0.85, 0.85]
+    },
+    "thirdperson_lefthand": {
+      "rotation": [78, 12, 10],
+      "translation": [0, 0.25, 2.1],
+      "scale": [0.85, 0.85, 0.85]
+    },
+    "firstperson_righthand": {
+      "rotation": [0, -28, 18],
+      "translation": [-1.6, 5.95, 0],
+      "scale": [0.82, 0.82, 0.82]
+    },
+    "firstperson_lefthand": {
+      "rotation": [0, -28, 18],
+      "translation": [-1.6, 5.95, 0],
+      "scale": [0.82, 0.82, 0.82]
+    }
+  }
+}

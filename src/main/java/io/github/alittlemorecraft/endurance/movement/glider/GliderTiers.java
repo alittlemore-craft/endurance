@@ -15,12 +15,23 @@ public final class GliderTiers {
   private static final DeferredRegister.Items ITEMS =
       DeferredRegister.createItems(EnduranceMod.MOD_ID);
   static final DeferredItem<GliderItem> BASIC =
-      ITEMS.registerItem("basic_glider", properties -> new GliderItem(properties, Tier.BASIC));
+      ITEMS.registerItem(
+          "basic_glider",
+          properties ->
+              new GliderItem(
+                  properties, id("item/basic_glider_open"), 0.65F, 0.10, 0xFFD2A57B, false));
   static final DeferredItem<GliderItem> WOVEN =
-      ITEMS.registerItem("woven_glider", properties -> new GliderItem(properties, Tier.WOVEN));
+      ITEMS.registerItem(
+          "woven_glider",
+          properties ->
+              new GliderItem(
+                  properties, id("item/woven_glider_open"), 1.0F, 0.05, 0xFFE9D6A7, true));
   static final DeferredItem<GliderItem> REINFORCED =
       ITEMS.registerItem(
-          "reinforced_glider", properties -> new GliderItem(properties, Tier.REINFORCED));
+          "reinforced_glider",
+          properties ->
+              new GliderItem(
+                  properties, id("item/reinforced_glider_open"), 1.35F, 0.025, 0xFFD1E4D9, true));
   static final DeferredItem<Item> WOVEN_CANOPY = ITEMS.registerSimpleItem("woven_glider_canopy");
   static final DeferredItem<Item> REINFORCED_CANOPY =
       ITEMS.registerSimpleItem("reinforced_glider_canopy");
@@ -47,27 +58,11 @@ public final class GliderTiers {
     return !stack.isEmpty() && stack.getItem() instanceof GliderItem;
   }
 
-  static @Nullable Tier tier(ItemStack stack) {
-    return isGlider(stack) ? ((GliderItem) stack.getItem()).tier() : null;
+  static @Nullable GliderItem tier(ItemStack stack) {
+    return isGlider(stack) ? (GliderItem) stack.getItem() : null;
   }
 
   static ResourceLocation id(String path) {
     return ResourceLocation.fromNamespaceAndPath(EnduranceMod.MOD_ID, path);
-  }
-
-  enum Tier {
-    BASIC(0.65F, 0.10, 0xFFD2A57B),
-    WOVEN(1.0F, 0.05, 0xFFE9D6A7),
-    REINFORCED(1.35F, 0.025, 0xFFD1E4D9);
-
-    final float steering;
-    final double sink;
-    final int undyedColor;
-
-    Tier(float steering, double sink, int undyedColor) {
-      this.steering = steering;
-      this.sink = sink;
-      this.undyedColor = undyedColor;
-    }
   }
 }

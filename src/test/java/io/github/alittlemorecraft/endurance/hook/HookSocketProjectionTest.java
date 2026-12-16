@@ -1,6 +1,10 @@
 package io.github.alittlemorecraft.endurance.hook;
 
+import com.mojang.blaze3d.vertex.PoseStack;
+import net.minecraft.world.phys.Vec3;
 import org.joml.Matrix4f;
+import org.joml.Quaternionf;
+import org.joml.Vector3f;
 import org.joml.Vector4f;
 
 public final class HookSocketProjectionTest {
@@ -9,6 +13,22 @@ public final class HookSocketProjectionTest {
   public static void main(String[] args) {
     preservesScreenPositionAndDepth(1);
     preservesScreenPositionAndDepth(0.125F);
+    for (var previous :
+        new Vec3[] {
+          new Vec3(0.4, -0.2, -0.6),
+          new Vec3(-0.4, -0.2, -0.6),
+          new Vec3(0, 2, -4),
+          new Vec3(1, -1, -1),
+          new Vec3(0, 0, -3)
+        }) {
+      chainEndsAtShank(new Vec3(0, 0, -3), previous, new Quaternionf());
+    }
+    var camera = new Quaternionf().rotationXYZ(0.8F, 1.2F, -0.2F);
+    chainEndsAtShank(
+        new Vec3(camera.transform(new Vector3f(0.75F, 1, -4))),
+        new Vec3(camera.transform(new Vector3f(0.4F, -0.3F, -1))),
+        camera);
+    chainEndsAtShank(new Vec3(0.75, 1, -4), new Vec3(0.4, -0.3, -1), camera);
   }
 
   private static void preservesScreenPositionAndDepth(float handClipDepthScale) {
@@ -29,6 +49,27 @@ public final class HookSocketProjectionTest {
       expectNear(worldClip.x / worldClip.w, handClip.x / handClip.w);
       expectNear(worldClip.y / worldClip.w, handClip.y / handClip.w);
     }
+  }
+
+  private static void chainEndsAtShank(Vec3 socket, Vec3 previous, Quaternionf camera) {
+    var pose = new PoseStack();
+    HookSocketProjection.placeFlatHead(pose, camera, socket, previous);
+    var transform = pose.last().pose();
+    // The last opaque rows of the 16 by 16 head end at the lower left.
+    var shank = transform.transformPosition(new Vector3f(-2.5F, -6.5F, 0).mul(0.44F / 16));
+    expectNear(shank.x, (float) socket.x);
+    expectNear(shank.y, (float) socket.y);
+    expectNear(shank.z, (float) socket.z);
+
+    var center = camera.transformInverse(transform.transformPosition(new Vector3f()));
+    var end = camera.transformInverse(shank);
+    var start = camera.transformInverse(previous.toVector3f());
+    // A link crossing the camera plane is visible only up to the near clip plane.
+    if (start.z > -0.05F) start.lerp(end, (-0.05F - start.z) / (end.z - start.z));
+    var link = start.div(-start.z).sub(end.div(-end.z));
+    if (link.lengthSquared() < 1.0E-10F) return;
+    var claw = center.div(-center.z).sub(end);
+    expectNear(claw.normalize().dot(link.normalize()), -1);
   }
 
   private static void expectNear(float actual, float expected) {

@@ -70,7 +70,7 @@ public final class HookFirstPersonPose {
     matrices.pushPose();
     matrices.translate(grip.x, grip.y, grip.z);
     matrices.mulPose(new Quaternionf().rotationTo(new Vector3f(0, 1, 0), forearm.normalize()));
-    matrices.translate(-palmCenter / 16, -9.4F / 16, -1.35F / 16);
+    matrices.translate(-palmCenter / 16, -9.65F / 16, 0.75F / 16);
     try {
       draw(
           armPart(model, right ? "right_arm" : "left_arm", right ? model.rightArm : model.leftArm),
@@ -96,12 +96,34 @@ public final class HookFirstPersonPose {
     tilt(matrices, grip, hanging.weight());
   }
 
-  // The world pass draws the chain before the hand pass can capture this frame's lift.
+  public interface HandRenderer {
+    float endurance$equip(InteractionHand hand, float partial);
+
+    void endurance$applyHandPose(PoseStack pose, HumanoidArm arm, float equip, float swing);
+  }
+
+  record Motion(float equip, float swing, float lift) {}
+
+  static Motion motion(
+      LocalPlayer player,
+      InteractionHand hand,
+      float partial,
+      @Nullable HookHangingPose.ArmPose hanging) {
+    var renderer = (HandRenderer) Minecraft.getInstance().gameRenderer.itemInHandRenderer;
+    var active = player.swingingArm == null ? InteractionHand.MAIN_HAND : player.swingingArm;
+    return new Motion(
+        renderer.endurance$equip(hand, partial),
+        active == hand ? player.getAttackAnim(partial) : 0,
+        hanging == null ? 0 : hanging.weight());
+  }
+
+  // The world pass draws the chain before the hand pass can capture this frame's motion.
   static Vector4f socket(
       LocalPlayer player,
       InteractionHand hand,
       float partialTick,
       @Nullable HookHangingPose.ArmPose hanging,
+      Motion motion,
       Vector4f socket) {
     boolean right = arm(player, hand) == HumanoidArm.RIGHT;
     int side = right ? 1 : -1;
@@ -113,8 +135,8 @@ public final class HookFirstPersonPose {
         new Quaternionf()
             .rotationX(pitch * 0.1F * Mth.DEG_TO_RAD)
             .rotateY(yaw * 0.1F * Mth.DEG_TO_RAD));
-    // ItemInHandRenderer's equipped, non-swinging position.
-    pose.translate(side * 0.56F, -0.52F, -0.72F);
+    var renderer = (HandRenderer) Minecraft.getInstance().gameRenderer.itemInHandRenderer;
+    renderer.endurance$applyHandPose(pose, arm(player, hand), motion.equip(), motion.swing());
     var model = itemTransform(player, player.getItemInHand(hand), right);
     if (hanging != null) {
       lift(pose, hanging, side);

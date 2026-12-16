@@ -4,6 +4,7 @@ public final class StaminaReserveTest {
   private StaminaReserveTest() {}
 
   public static void main(String[] args) {
+    warningFollowsNetDrain();
     var pool = new StaminaReserve.Pool(10, 20, false);
     pool.tick(-5, 10, 1000);
     require(pool.regular == 5 && pool.extra == 20, "sprint spends regular reserve first");
@@ -28,6 +29,33 @@ public final class StaminaReserveTest {
     require(pool.regular == 850 && pool.extra == 40, "capacity changes never eat elixir reserve");
 
     discretePaymentUsesTheSharedPool();
+  }
+
+  private static void warningFollowsNetDrain() {
+    var warning = new StaminaWarning();
+    require(!warning.due(183, 3) && warning.due(180, 3), "Three seconds left");
+    require(!warning.due(190, 3) && !warning.due(180, 3), "No repeat on fluctuation");
+    warning.pause();
+    require(!warning.due(176, 3) && !warning.due(173, 3), "Changing gear does not rearm");
+    warning.reset();
+    require(!warning.due(146.4, 2.4) && warning.due(144, 2.4), "Soft grip");
+    warning.reset();
+    require(
+        !warning.due(372, 3) && !warning.due(366, 3) && warning.due(360, 3),
+        "Ongoing add-on charge");
+    warning.reset();
+    require(
+        !warning.due(400, 3) && !warning.due(250, 3) && !warning.due(247, 3),
+        "A single payment is not a recurring charge");
+    warning.pause();
+    require(
+        !warning.due(130, 3) && !warning.due(130, 3) && !warning.due(135, 3),
+        "Offsetting recovery and grants do not cause a cue");
+    require(
+        !warning.due(134, 3) && !warning.due(134, 0) && !warning.due(133, 3),
+        "Net drain includes recovery");
+    warning.pause();
+    require(!warning.due(61, 3) && warning.due(60, 3), "Three seconds at one unit per tick");
   }
 
   private static void discretePaymentUsesTheSharedPool() {

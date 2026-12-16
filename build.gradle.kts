@@ -123,3 +123,13 @@ tasks.jar {
   isReproducibleFileOrder = true
   from("LICENSE") { into("META-INF") }
 }
+
+// Standalone fixtures for testing the public API together or independently.
+for (addon in listOf("testhook", "testwing")) {
+  tasks.register<Jar>(addon + "Jar") {
+    archiveBaseName.set(addon)
+    destinationDirectory.set(layout.buildDirectory.dir("test-addons"))
+    from(sourceSets.test.get().output) { include("$addon/**") }
+    from("src/test/addons/$addon")
+  }
+}

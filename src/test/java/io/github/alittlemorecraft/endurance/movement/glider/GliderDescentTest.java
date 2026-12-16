@@ -12,7 +12,13 @@ public final class GliderDescentTest {
   private static void manualFoldingSurvivesItemSwitches() {
     var descent = new GliderDescent();
     require(descent.update(false, true, true) == GliderDescent.Phase.GLIDING, "Auto deployment");
+    require(descent.setSteep(true) == GliderDescent.Phase.STEEP, "Hold to descend");
+    require(descent.setSteep(false) == GliderDescent.Phase.GLIDING, "Release to glide");
+    descent.setSteep(true);
     require(descent.toggle(true, true), "Manual fold accepted");
+    require(
+        descent.setSteep(true) == GliderDescent.Phase.FOLDED,
+        "Descent cannot reopen a folded canopy");
     require(descent.phase() == GliderDescent.Phase.FOLDED, "Fold takes effect immediately");
     descent.update(false, false, true);
     require(
@@ -34,6 +40,7 @@ public final class GliderDescentTest {
     var previous = GliderDescent.Phase.FOLDED;
     for (int tick = 0; tick < 82; tick++) {
       var phase = descent.update(false, tick != 12 && tick != 60, false);
+      require(descent.setSteep(true) == phase, "Descent cannot change the emergency cycle");
       if (phase == GliderDescent.Phase.EMERGENCY && previous != GliderDescent.Phase.EMERGENCY) {
         require(tick == 24, "The first emergency opening waits a full 24 ticks");
         openings++;

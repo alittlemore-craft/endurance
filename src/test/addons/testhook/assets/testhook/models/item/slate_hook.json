@@ -1,0 +1,14 @@
+{
+  "parent": "minecraft:item/handheld",
+  "textures": {
+    "layer0": "endurance:item/iron_grappling_hook"
+  },
+  "overrides": [
+    {
+      "predicate": {
+        "endurance:deployed": 1
+      },
+      "model": "endurance:item/deployed_grappling_hook"
+    }
+  ]
+}

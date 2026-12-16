@@ -51,7 +51,7 @@
   "enchantment.endurance.long_reach": "Long Reach",
   "key.categories.endurance": "A Little More: Endurance",
   "key.endurance.reel_in": "Reel In Hook",
-  "key.endurance.reel_out": "Pay Out Chain",
+  "key.endurance.reel_out": "Pay Out Chain / Descend",
   "item.endurance.copper_grappling_hook": "Copper Grappling Hook",
   "item.endurance.copper_hook_head": "Copper Hook Head",
   "item.endurance.iron_grappling_hook": "Iron Grappling Hook",
@@ -63,5 +63,13 @@
   "item.endurance.netherite_grappling_hook": "Netherite Grappling Hook",
   "item.endurance.netherite_hook_head": "Netherite Hook Head",
   "key.endurance.hook_jump": "Hook Jump",
-  "key.endurance.prevent_item_use": "Prevent Held Item Use"
+  "key.endurance.prevent_item_use": "Prevent Held Item Use",
+  "item.endurance.soft_grappling_hook_handle": "Soft Hook Handle",
+  "item.endurance.stabilizing_grappling_hook_handle": "Stabilizing Hook Handle",
+  "item.endurance.grip.standard": "Standard grip",
+  "item.endurance.grip.soft": "Soft grip saves 20% stamina while hanging.",
+  "item.endurance.grip.stabilizing": "Stabilizing grip damps swing when you stop steering.",
+  "item.endurance.grip.refit": "Smithing table: hook in the middle, handle on the right.",
+  "item.endurance.grip.replace": "Leave the template empty. The old grip is lost.",
+  "endurance.glider.hint.descend": "Hold %s to descend faster through updrafts."
 }

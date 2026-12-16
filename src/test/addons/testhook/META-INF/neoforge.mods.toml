@@ -1,0 +1,15 @@
+modLoader="javafml"
+loaderVersion="[4,)"
+license="GPL-3.0-or-later"
+
+[[mods]]
+modId="testhook"
+version="1.0"
+displayName="Endurance testhook fixture"
+
+[[dependencies.testhook]]
+modId="endurance"
+type="required"
+versionRange="[0.2.0,)"
+ordering="AFTER"
+side="BOTH"

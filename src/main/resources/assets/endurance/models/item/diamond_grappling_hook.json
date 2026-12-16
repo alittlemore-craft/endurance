@@ -2,7 +2,7 @@
   "loader": "neoforge:separate_transforms",
   "gui_light": "front",
   "base": {
-    "parent": "minecraft:item/handheld",
+    "parent": "endurance:item/equipment/flat_handheld",
     "textures": {
       "layer0": "endurance:item/diamond_grappling_hook"
     }
@@ -11,26 +11,39 @@
     "layer0": "endurance:item/diamond_grappling_hook",
     "particle": "#layer0"
   },
-  "perspectives": {
-    "firstperson_righthand": {
-      "parent": "endurance:item/equipment/held/diamond_grappling_hook"
-    },
-    "firstperson_lefthand": {
-      "parent": "endurance:item/equipment/held/diamond_grappling_hook"
-    },
-    "thirdperson_righthand": {
-      "parent": "endurance:item/equipment/held/diamond_grappling_hook"
-    },
-    "thirdperson_lefthand": {
-      "parent": "endurance:item/equipment/held/diamond_grappling_hook"
-    }
-  },
+  "perspectives": {},
   "overrides": [
+    {
+      "predicate": {
+        "endurance:grip": 0.5
+      },
+      "model": "endurance:item/equipment/soft_diamond_grappling_hook"
+    },
+    {
+      "predicate": {
+        "endurance:grip": 1
+      },
+      "model": "endurance:item/equipment/stabilizing_diamond_grappling_hook"
+    },
     {
       "predicate": {
         "endurance:deployed": 1
       },
       "model": "endurance:item/deployed_grappling_hook"
+    },
+    {
+      "predicate": {
+        "endurance:deployed": 1,
+        "endurance:grip": 0.5
+      },
+      "model": "endurance:item/equipment/soft_deployed_grappling_hook"
+    },
+    {
+      "predicate": {
+        "endurance:deployed": 1,
+        "endurance:grip": 1
+      },
+      "model": "endurance:item/equipment/stabilizing_deployed_grappling_hook"
     }
   ]
 }

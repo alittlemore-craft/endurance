@@ -23,6 +23,7 @@ public final class HookLocalTravel {
   private static int snapshotTick;
   private static int sequence;
   private static boolean winding;
+  private static boolean steering;
 
   private HookLocalTravel() {}
 
@@ -38,6 +39,7 @@ public final class HookLocalTravel {
     lastTravelLength = Double.NaN;
     PENDING.clear();
     winding = false;
+    steering = false;
   }
 
   static void accept(HookNetwork.Snapshot snapshot) {
@@ -56,14 +58,15 @@ public final class HookLocalTravel {
     if (predictedJump != null && predictedJump - acknowledged <= 0) predictedJump = null;
   }
 
-  static void send(LocalPlayer player, boolean wind, boolean payOut, boolean jump) {
+  static void send(LocalPlayer player, boolean wind, boolean payOut, boolean jump, boolean move) {
     var snapshot = authoritative;
     if (!current(player, snapshot)) return;
     var held = player.getItemInHand(snapshot.hand());
     if (!(held.getItem() instanceof HookItem hook)) return;
 
+    steering = move;
     int input = ++sequence;
-    PacketDistributor.sendToServer(new HookNetwork.Controls(wind, payOut, jump, input));
+    PacketDistributor.sendToServer(new HookNetwork.Controls(wind, payOut, jump, move, input));
     if (jump && canJump(player)) {
       int agility = hook.agilityLevel(held, player.level());
       player.setDeltaMovement(
@@ -113,7 +116,12 @@ public final class HookLocalTravel {
       }
     }
     Hooks.prepareTravel(
-        player, ropeDuringTravel.points(), length, reelStep, ropeDuringTravel.pivotMotion());
+        player,
+        ropeDuringTravel.points(),
+        length,
+        reelStep,
+        ropeDuringTravel.pivotMotion(),
+        ropeDuringTravel.stabilize());
   }
 
   public static void afterTravel(Player player) {
@@ -153,11 +161,22 @@ public final class HookLocalTravel {
         if (index == 0 && ticks > 0 && !player.onGround()) pivotMotion = contact.motion();
       }
     }
-    return new Travel(points, length, maximum, hook.reelSpeed(held, player.level()), pivotMotion);
+    return new Travel(
+        points,
+        length,
+        maximum,
+        hook.reelSpeed(held, player.level()),
+        pivotMotion,
+        !steering && Grip.of(held) == Grip.STABILIZING);
   }
 
   private record ReelInput(int sequence, double step) {}
 
   private record Travel(
-      List<Vec3> points, double length, double maximum, double windingSpeed, Vec3 pivotMotion) {}
+      List<Vec3> points,
+      double length,
+      double maximum,
+      double windingSpeed,
+      Vec3 pivotMotion,
+      boolean stabilize) {}
 }

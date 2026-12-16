@@ -10,15 +10,16 @@ public final class HookSwingTest {
     windingAndPayoutKeepTheirPace();
     windingAfterCorrectionTakesUpSlackBeforeLifting();
     jumpCarriesTheSwing();
+    stabilizerOnlyDampsLoadedSwing();
     chainLengthRemainsBounded();
   }
 
   private static void tensionPreservesAndFeedsTheSwing() {
     Vec3 offset = new Vec3(0, -8, 0);
     Vec3 input = new Vec3(0.24, -0.08, 0.13);
-    Vec3 taut = HookSwing.prepareTravel(input, offset, 8, 0, true);
+    Vec3 taut = HookSwing.prepareTravel(input, offset, 8, 0, true, false);
     expect(taut, new Vec3(0.24 * 1.047, 0, 0.13 * 1.047));
-    Vec3 slack = HookSwing.prepareTravel(input, offset, 9, 0, true);
+    Vec3 slack = HookSwing.prepareTravel(input, offset, 9, 0, true, false);
     expect(slack, new Vec3(0.24 * 1.01, -0.08, 0.13 * 1.01));
     Vec3 constrained = HookSwing.keepTangent(input, offset, 8);
     expect(constrained, new Vec3(0.24, 0, 0.13));
@@ -34,13 +35,14 @@ public final class HookSwingTest {
         double nextLength = HookSwing.lengthAfterReel(length, 12, step);
         Vec3 offset = new Vec3(0, -length, 0);
         Vec3 travel =
-            HookSwing.prepareTravel(new Vec3(0, -0.0784, 0), offset, nextLength, step, true);
+            HookSwing.prepareTravel(new Vec3(0, -0.0784, 0), offset, nextLength, step, true, false);
         expectNear(travel.y, -step);
         length = -offset.add(travel).y;
         expectNear(length, nextLength);
       }
     }
-    Vec3 overhead = HookSwing.prepareTravel(Vec3.ZERO, new Vec3(0, 6, 0), 6 + payOut, payOut, true);
+    Vec3 overhead =
+        HookSwing.prepareTravel(Vec3.ZERO, new Vec3(0, 6, 0), 6 + payOut, payOut, true, false);
     expect(overhead, Vec3.ZERO);
   }
 
@@ -48,13 +50,27 @@ public final class HookSwingTest {
     double radius = 6 - HookItem.REEL_IN;
     Vec3 start = new Vec3(0, -5.965, 0);
     Vec3 travel =
-        HookSwing.prepareTravel(new Vec3(0, -.0784, 0), start, radius, -HookItem.REEL_IN, true);
+        HookSwing.prepareTravel(
+            new Vec3(0, -.0784, 0), start, radius, -HookItem.REEL_IN, true, false);
     Vec3 wound = start.add(travel);
     expectNear(wound.length(), radius);
     Vec3 payout =
         HookSwing.prepareTravel(
-            Vec3.ZERO, wound, radius + HookItem.REEL_OUT, HookItem.REEL_OUT, true);
+            Vec3.ZERO, wound, radius + HookItem.REEL_OUT, HookItem.REEL_OUT, true, false);
     expectNear(payout.y, -HookItem.REEL_OUT);
+  }
+
+  private static void stabilizerOnlyDampsLoadedSwing() {
+    Vec3 offset = new Vec3(0, -6, 0);
+    Vec3 motion = new Vec3(0.25, -0.08, 0);
+    Vec3 steady = HookSwing.prepareTravel(motion, offset, 6, 0, true, true);
+    if (!(steady.x > 0 && steady.x < motion.x)) throw new AssertionError("swing did not decay");
+    expect(
+        HookSwing.prepareTravel(motion, offset, 7, 0, true, true),
+        HookSwing.prepareTravel(motion, offset, 7, 0, true, false));
+    for (double step : new double[] {-HookItem.REEL_IN, HookItem.REEL_OUT}) {
+      expectNear(HookSwing.prepareTravel(motion, offset, 6 + step, step, true, true).y, -step);
+    }
   }
 
   private static void jumpCarriesTheSwing() {

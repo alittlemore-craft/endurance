@@ -83,7 +83,7 @@ public final class Hooks {
             level,
             hand,
             stack,
-            BuiltInRegistries.ITEM.getKey(HookItems.head(item)),
+            BuiltInRegistries.ITEM.getKey(item.head()),
             item.range(stack, level),
             item.reelSpeed(stack, level),
             item.agilityLevel(stack, level),
@@ -98,6 +98,11 @@ public final class Hooks {
         0.65F,
         0.85F);
     send(player, DEPLOYMENTS.get(player));
+  }
+
+  public static double hangingRate(ServerPlayer player, double base) {
+    Deployment deployment = controlled(player);
+    return deployment != null && Grip.of(deployment.stack) == Grip.SOFT ? base * 0.8 : base;
   }
 
   public static boolean loadBearing(ServerPlayer player) {
@@ -161,6 +166,7 @@ public final class Hooks {
       if (carried.lengthSqr() < 1.0E-8) carried = player.getDeltaMovement();
       deployment.jump = new JumpIntent(player.getLookAngle(), carried);
     }
+    deployment.steering = controls.steering();
     deployment.controls = controls;
     deployment.inputTick = player.tickCount;
   }
@@ -248,7 +254,7 @@ public final class Hooks {
     // A late catch can stop a fall that would otherwise take the eye beyond the chain's reach.
     // The anchored update still checks whether the player can move within the original limit.
     return step.impact() != null
-        && canAnchor(deployment.level, step.impact())
+        && canAnchor(deployment, step.impact())
         && step.path().canReachFrom(geometry, deployment.level, context, start, step.head(), limit);
   }
 
@@ -312,7 +318,7 @@ public final class Hooks {
       ServerPlayer player, Deployment deployment, HookGeometry.Hit impact) {
     BlockPos block = impact.block();
     var state = deployment.level.getBlockState(block);
-    if (!canAnchor(deployment.level, impact)) {
+    if (!canAnchor(deployment, impact)) {
       Vec3 normal = impact.normal();
       double speed = deployment.velocity.dot(normal);
       if (speed < 0) deployment.velocity = deployment.velocity.subtract(normal.scale(speed * 1.35));
@@ -343,8 +349,10 @@ public final class Hooks {
     return true;
   }
 
-  private static boolean canAnchor(ServerLevel level, HookGeometry.Hit impact) {
-    return impact.contact().valid(level) && !level.getBlockState(impact.block()).is(NO_ANCHOR);
+  private static boolean canAnchor(Deployment deployment, HookGeometry.Hit impact) {
+    if (!impact.contact().valid(deployment.level)) return false;
+    var state = deployment.level.getBlockState(impact.block());
+    return !state.is(NO_ANCHOR) && ((HookItem) deployment.stack.getItem()).canAttach(state);
   }
 
   private static boolean route(
@@ -376,6 +384,7 @@ public final class Hooks {
     if (player.tickCount - deployment.inputTick > INPUT_TIMEOUT) {
       deployment.controls = HookNetwork.Controls.IDLE;
       deployment.jump = null;
+      deployment.steering = false;
     }
     var controls = deployment.controls;
     deployment.controls = HookNetwork.Controls.IDLE;
@@ -511,7 +520,12 @@ public final class Hooks {
   }
 
   static void prepareTravel(
-      Player player, List<Vec3> points, double length, double reelStep, Vec3 pivotMotion) {
+      Player player,
+      List<Vec3> points,
+      double length,
+      double reelStep,
+      Vec3 pivotMotion,
+      boolean stabilize) {
     Vec3 pivot = points.getFirst();
     Vec3 motion = geometry.toWorldMotion(player, player.getDeltaMovement());
     double radius = Math.max(0, length - RopePath.length(pivot, points));
@@ -519,7 +533,7 @@ public final class Hooks {
     Vec3 offset = eye(player).subtract(pivot).add(pivotMotion);
     Vec3 adjusted =
         HookSwing.prepareTravel(
-            motion.subtract(pivotMotion), offset, radius, reelStep, !player.onGround());
+            motion.subtract(pivotMotion), offset, radius, reelStep, !player.onGround(), stabilize);
     player.setDeltaMovement(geometry.toPlayerMotion(player, adjusted.add(pivotMotion)));
   }
 
@@ -539,13 +553,19 @@ public final class Hooks {
   public static void beforeServerTravel(ServerPlayer player) {
     Deployment deployment = serverSwing(player);
     if (deployment != null)
-      prepareTravel(player, deployment.travelPoints, deployment.length, 0, Vec3.ZERO);
+      prepareTravel(
+          player,
+          deployment.travelPoints,
+          deployment.length,
+          0,
+          deployment.pivotMotion,
+          !deployment.steering && Grip.of(deployment.stack) == Grip.STABILIZING);
   }
 
   public static void afterServerTravel(ServerPlayer player) {
     Deployment deployment = serverSwing(player);
     if (deployment != null)
-      finishTravel(player, deployment.travelPoints, deployment.length, Vec3.ZERO);
+      finishTravel(player, deployment.travelPoints, deployment.length, deployment.pivotMotion);
   }
 
   private static @Nullable Deployment serverSwing(ServerPlayer player) {
@@ -585,7 +605,12 @@ public final class Hooks {
     List<Vec3> points = deployment.rope.points(deployment.head);
     // Both travel ticks use the last routed rope. The server retraces it at the accepted position.
     Vec3 supportReach = null;
+    var moving = deployment.rope.movingPoints(deployment.anchor);
     if (deployment.anchored()) {
+      deployment.pivotMotion =
+          !player.onGround() && !moving.isEmpty() && moving.getFirst().index() == 0
+              ? moving.getFirst().motion()
+              : Vec3.ZERO;
       deployment.travelPoints = points;
       // Predicted and interpolated players can both be out of step with a moving pivot.
       if (loadBearing(player, points, deployment.length - REEL_VISUAL_MARGIN)) {
@@ -600,7 +625,7 @@ public final class Hooks {
             deployment.hand,
             deployment.headItem,
             points,
-            deployment.rope.movingPoints(deployment.anchor),
+            moving,
             deployment.localRotation,
             deployment.anchored(),
             deployment.length,
@@ -678,6 +703,8 @@ public final class Hooks {
     private double length;
     private int inputTick = -INPUT_TIMEOUT;
     private int acknowledgedInput;
+    private boolean steering;
+    private Vec3 pivotMotion = Vec3.ZERO;
     private HookNetwork.Controls controls = HookNetwork.Controls.IDLE;
     private @Nullable JumpIntent jump;
 

@@ -1,0 +1,7 @@
+{
+  "parent": "endurance:item/woven_glider_open",
+  "textures": {
+    "binding": "minecraft:block/light_blue_wool",
+    "frame": "minecraft:block/amethyst_block"
+  }
+}

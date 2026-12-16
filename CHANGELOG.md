@@ -2,35 +2,47 @@
 
 [Русский](CHANGELOG.ru.md)
 
+## 0.2.0
+
+- Added two interchangeable grappling hook handles. The soft, leather-wrapped handle reduces stamina use while hanging by 20%. The iron-reinforced stabilizing handle damps swinging when the player releases the movement keys.
+- Added recipes for both variants. Each uses a standard handle plus leather for the soft version or an iron ingot for the stabilizing version.
+- Both handles work in new hooks and as replacements at a smithing table without a template. Replacement consumes the old handle and preserves the hook’s damage, name and enchantments.
+- Moved 3D hooks, handles, heads and chains to Held Models. Without it, these items and folded gliders use flat sprites in hand. In the flat view, the chain meets the base of the hook head both in flight and while attached. Open gliders retain their flight model.
+- Fixed first-person poses for hooks, loose parts and folded gliders with Punchy. The chain now meets the handle from the first frame of a throw.
+- Added rapid descent for gliders. Holding the descent key (Left Ctrl by default) lowers the glider four blocks per second, even in updrafts.
+- Added a short warning sound three seconds before stamina runs out while hanging or gliding.
+- Added support for hooks and gliders from add-ons with custom models, stats, attachment rules and flight behavior.
+- Changed the movement network protocol. The client and server require the same Endurance update.
+
 ## 0.1.2
 
 - Hook heads and chain bends stay aligned with moving and turning Sable ships.
 - Reeling in and paying out on moving ships now account for the motion of the attachment point.
-- The hook hand stays raised while the chain supports you on a moving ship.
-- The chain follows the grip as you raise or lower the hook or switch back to first person.
-- Update Endurance on both the client and the server. The hook network protocol has changed.
+- The hand holding the hook stays raised while the player hangs from a taut chain on a moving ship.
+- The chain follows the grip when the player raises or lowers the hook or switches back to first person.
+- Changed the hook network protocol. Both the client and the server require the Endurance update.
 
 ## 0.1.1
 
-- The chain stays attached to the grip when you swap hands with a deployed hook.
+- The chain stays attached to the grip when a deployed hook changes hands.
 - Chain links near the grip keep their normal size in first person with Iris shaders.
 - A hook that catches just as a wrapped chain goes taut can arrest the player's fall.
 - With Punchy 3.0, the deployed hook shows its grip and chain in first person.
-  The arm holding the hook rises while you hang.
+  The arm holding the hook rises while the player hangs from the chain.
 - With Punchy 3.0, only the hands on the control bar are visible in first person while gliding.
 - The third-person hanging pose works with Entity Model Features 3.3.12 and
   Entity Texture Features 7.2.6, including with Fresh Animations for players.
 
 ## 0.1.0
 
-- Share one stamina reserve across sprinting, swimming, climbing and traversal gear.
-- Turn stamina off in NeoForge mod settings for all singleplayer worlds in the profile, or in the dedicated server config.
-- Glide with three paraglider tiers and restore stamina with elixirs.
-- Fit five material-specific heads to a chain-wound grip. Forge netherite hooks
-  at a smithing table or upgrade a diamond hook and carry over its enchantments.
-- Swing, reel and descend on chains that bend around obstacles. A missed head stays deployed until recalled and can catch on later contact.
-- Keep the anchor when reeling against the side of a ledge. Hook heads can catch at the edge of their visible reach.
-- Keep the hook deployed when swapping hands and raise the supporting arm while hanging.
-- Distinguish grappling hook materials, loose parts and the deployed state from their prongs, fittings and chain links.
-- Recognize assembled paragliders, loose canopies, brewing mixtures and elixir tiers by their inventory sprites.
-- Find all Endurance items in its own Creative inventory tab.
+- Added a shared stamina reserve for sprinting, swimming, climbing and traversal gear.
+- Stamina can be disabled in the NeoForge mod settings for all singleplayer worlds in a profile or in the dedicated server configuration.
+- Added three paraglider tiers and stamina-restoring elixirs.
+- Added hook heads in five materials for the chain-wound grip. Netherite hooks can be forged
+  at a smithing table or made by upgrading a diamond hook without losing its enchantments.
+- Grappling hooks support swinging, reeling in and descending on chains that bend around obstacles. A missed hook stays deployed until recalled and can catch on later contact.
+- Hooks stay anchored as the player reels in against the side of a ledge. Hook heads can catch at the edge of their visible reach.
+- Switching hands leaves the hook deployed. The supporting arm rises while the player hangs from the hook.
+- Distinct prongs, fittings and chain links identify hook materials, loose parts and deployed hooks.
+- Added distinct inventory icons for assembled paragliders, loose canopies, brewing mixtures and each elixir tier.
+- Added a dedicated Creative inventory tab for all Endurance items.

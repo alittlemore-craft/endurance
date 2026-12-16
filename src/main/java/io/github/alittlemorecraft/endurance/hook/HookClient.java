@@ -6,7 +6,9 @@ import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import io.github.alittlemorecraft.endurance.compat.EmfHookPose;
 import io.github.alittlemorecraft.endurance.compat.EmfHookSupport;
+import io.github.alittlemorecraft.endurance.movement.glider.GliderFlight;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import javax.annotation.Nullable;
 import net.minecraft.client.Camera;
@@ -62,13 +64,10 @@ public final class HookClient {
   private static final Matrix4f WORLD_PROJECTION = new Matrix4f();
   // Start inside the top plate so the chain meets the mesh at grazing view angles.
   private static final Vector4f HANDLE_SOCKET = new Vector4f(0.5F, 9.2F / 16, 0.5F, 1);
-  private static final RenderType LINK_TYPE =
-      RenderType.entityCutoutNoCull(
-          ResourceLocation.withDefaultNamespace("textures/misc/white.png"));
+  private static final float NECK_LENGTH = 0.28125F;
+  private static final RenderType CHAIN =
+      RenderType.entityCutoutNoCull(Hooks.id("textures/item/hook_chain.png"));
   private static final int HAND_SWAP_VISUAL_TICKS = 4;
-  private static final double LINK_SPACING = 0.14;
-  private static final double[] AXIAL = {0.085, 0.055, -0.055, -0.085, -0.055, 0.055};
-  private static final double[] SIDE = {0, 0.035, 0.035, 0, -0.035, -0.035};
   private static ClientLevel level;
   private static long tick;
   private static boolean jumpHeld;
@@ -99,6 +98,15 @@ public final class HookClient {
                 hook,
                 Hooks.id("deployed"),
                 (stack, world, entity, seed) -> entity != null && deployed(entity, stack) ? 1 : 0);
+            ItemProperties.register(
+                hook,
+                Hooks.id("grip"),
+                (stack, world, entity, seed) ->
+                    switch (Grip.of(stack)) {
+                      case STANDARD -> 0F;
+                      case SOFT -> 0.5F;
+                      case STABILIZING -> 1F;
+                    });
           }
         });
   }
@@ -165,7 +173,7 @@ public final class HookClient {
   private static boolean matchesHead(HookNetwork.Snapshot snapshot, ItemStack stack) {
     return !stack.isEmpty()
         && stack.getItem() instanceof HookItem hook
-        && snapshot.head().equals(BuiltInRegistries.ITEM.getKey(HookItems.head(hook)));
+        && snapshot.head().equals(BuiltInRegistries.ITEM.getKey(hook.head()));
   }
 
   static @Nullable Frame anchoredFrame(Player player) {
@@ -193,6 +201,12 @@ public final class HookClient {
     boolean jump = JUMP.isDown();
     boolean edge = jump && !jumpHeld;
     jumpHeld = jump;
+    boolean out = minecraft.screen == null && REEL_OUT.isDown();
+    if (GliderFlight.isOpen(player)) {
+      GliderFlight.sendDescent(player, out);
+      if (out && REEL_OUT.same(minecraft.options.keySprint)) player.setSprinting(false);
+      if (out && REEL_OUT.same(minecraft.options.keyShift)) event.getInput().shiftKeyDown = false;
+    }
     if (frame == null || !frame.snapshot.anchored()) return;
     if (consumes(minecraft.options.keyShift)) event.getInput().shiftKeyDown = false;
     if (consumes(minecraft.options.keySprint)) event.getEntity().setSprinting(false);
@@ -205,8 +219,13 @@ public final class HookClient {
     HookLocalTravel.send(
         player,
         minecraft.screen == null && REEL_IN.isDown(),
-        minecraft.screen == null && REEL_OUT.isDown(),
-        minecraft.screen == null && edge);
+        out,
+        minecraft.screen == null && edge,
+        minecraft.screen == null
+            && (minecraft.options.keyLeft.isDown()
+                || minecraft.options.keyRight.isDown()
+                || minecraft.options.keyUp.isDown()
+                || minecraft.options.keyDown.isDown()));
   }
 
   private static boolean consumes(KeyMapping vanillaKey) {
@@ -261,17 +280,17 @@ public final class HookClient {
       float depth = -socket.z / socket.w;
       if (clip.isFinite() && clip.w > 0 && Float.isFinite(depth) && depth > 0) {
         var frame = FRAMES.get(player.getId());
-        var poseNow =
-            HookHangingPose.sample(
-                player, Minecraft.getInstance().getTimer().getGameTimeDeltaPartialTick(false));
+        float partial = Minecraft.getInstance().getTimer().getGameTimeDeltaPartialTick(false);
+        var hand = visualHand(player, frame);
         handSocket =
             new HandSocket(
                 player.getId(),
-                visualHand(player, frame),
+                hand,
                 clip,
                 depth,
                 tick,
-                poseNow == null ? 0 : poseNow.weight());
+                HookFirstPersonPose.motion(
+                    player, hand, partial, HookHangingPose.sample(player, partial)));
       }
     } else if (renderingOwner != null
         && (context == ItemDisplayContext.THIRD_PERSON_LEFT_HAND
@@ -324,9 +343,17 @@ public final class HookClient {
               frame.snapshot.localRotation());
       Vec3 head = pose.path().getLast();
       Vec3 direction = pose.heading();
-      // All head meshes run along local +Y; the tip is 7.5 model units past the chain socket.
-      Vec3 socket = head.subtract(direction.scale(0.28125));
       Vec3 eye = Hooks.geometry().toRenderWorld(player, player.getEyePosition(partial));
+      // The server starts at eye level. Blend the first block of visible travel out of the grip.
+      Vec3 neck = direction.scale(NECK_LENGTH);
+      if (player == minecraft.player
+          && minecraft.options.getCameraType().isFirstPerson()
+          && !frame.snapshot.anchored()
+          && pose.path().size() == 1
+          && head.distanceToSqr(eye) < 1) {
+        head = grip.add(neck).lerp(head, head.distanceTo(eye));
+      }
+      Vec3 socket = head.subtract(neck);
       var route =
           RopePath.visualRoute(
               Hooks.geometry(),
@@ -337,32 +364,8 @@ public final class HookClient {
               pose.path(),
               socket,
               !frame.snapshot.moving().isEmpty());
-      var vertices = buffers.getBuffer(LINK_TYPE);
-      Vec3 previous = route.getFirst();
-      for (int index = 1; index < route.size(); index++) {
-        Vec3 endpoint = route.get(index);
-        drawLinks(vertices, stack.last(), previous, endpoint, view, index == 1);
-        previous = endpoint;
-      }
-      buffers.endBatch(LINK_TYPE);
-      var item = BuiltInRegistries.ITEM.get(frame.snapshot.head());
-      stack.pushPose();
-      stack.translate(head.x - view.x, head.y - view.y, head.z - view.z);
-      stack.mulPose(new Quaternionf(pose.rotation()));
-      stack.scale(0.6F, 0.6F, 0.6F);
-      stack.translate(0, -0.375, 0);
-      minecraft
-          .getItemRenderer()
-          .renderStatic(
-              new ItemStack(item),
-              ItemDisplayContext.NONE,
-              light(head),
-              OverlayTexture.NO_OVERLAY,
-              stack,
-              buffers,
-              level,
-              frame.snapshot.owner());
-      stack.popPose();
+      renderFlatHook(
+          stack, frame.snapshot.head(), route, head, new Quaternionf(pose.rotation()), view);
     }
     buffers.endBatch();
   }
@@ -374,18 +377,18 @@ public final class HookClient {
     int side = arm == HumanoidArm.RIGHT ? 1 : -1;
     if (player == minecraft.player && minecraft.options.getCameraType().isFirstPerson()) {
       var hanging = HookHangingPose.sample(minecraft.player, partial);
-      float weight = hanging == null ? 0 : hanging.weight();
+      var motion = HookFirstPersonPose.motion(minecraft.player, hand, partial, hanging);
       boolean captured =
           handSocket != null
               && handSocket.hand == hand
               && handSocket.owner() == player.getId()
               && tick - handSocket.tick <= 2;
-      if ((captured ? handSocket.weight != weight : hanging != null)
+      if ((!captured || !motion.equals(handSocket.motion))
           && player.getItemInHand(hand).getItem() instanceof HookItem
-          && !player.swinging
           && !player.isUsingItem()) {
         var socket =
-            HookFirstPersonPose.socket(minecraft.player, hand, partial, hanging, HANDLE_SOCKET);
+            HookFirstPersonPose.socket(
+                minecraft.player, hand, partial, hanging, motion, HANDLE_SOCKET);
         float depth = -socket.z;
         var clip = minecraft.gameRenderer.getProjectionMatrix(70).transform(socket);
         var offset = HookSocketProjection.worldOffset(WORLD_PROJECTION, WORLD_VIEW, clip, depth);
@@ -407,66 +410,86 @@ public final class HookClient {
     return Hooks.geometry().toRenderWorld(player, player.getEyePosition(partial).add(offset));
   }
 
-  private static void drawLinks(
-      VertexConsumer vertices,
-      PoseStack.Pose pose,
-      Vec3 from,
-      Vec3 to,
-      Vec3 view,
-      boolean atHandle) {
-    Vec3 segment = to.subtract(from);
-    double length = segment.length();
-    if (length < 0.003) return;
-    Vec3 axis = segment.scale(1.0 / length);
-    Vec3 first =
-        axis.cross(Math.abs(axis.y) < 0.95 ? new Vec3(0, 1, 0) : new Vec3(1, 0, 0)).normalize();
-    Vec3 second = axis.cross(first);
-    if (atHandle) {
-      Vec3 base = from.subtract(view);
-      Vec3 end = base.add(axis.scale(Math.min(LINK_SPACING, length)));
-      int light = light(from);
-      drawConnectorFace(vertices, pose, base, end, first, second, light);
-      drawConnectorFace(vertices, pose, base, end, second, first, light);
+  // Optional renderers can replace the whole tether without changing the simulated path.
+  private static void renderFlatHook(
+      PoseStack stack,
+      ResourceLocation headId,
+      List<Vec3> route,
+      Vec3 head,
+      Quaternionf rotation,
+      Vec3 view) {
+    var minecraft = Minecraft.getInstance();
+    var buffers = minecraft.renderBuffers().bufferSource();
+    var strip = buffers.getBuffer(CHAIN);
+    var camera = minecraft.gameRenderer.getMainCamera();
+    Vec3 previous = route.getFirst();
+    for (int i = 1; i < route.size(); i++) {
+      Vec3 end = route.get(i);
+      drawStrip(strip, stack.last(), previous, end, view);
+      previous = end;
     }
-    int count = (int) Math.clamp(Math.ceil(length / LINK_SPACING), 1, 512);
-    for (int index = 0; index < count; index++) {
-      double startDistance = index * LINK_SPACING;
-      double linkLength = Math.min(LINK_SPACING, length - startDistance);
-      double stretch = linkLength / LINK_SPACING;
-      double width = Math.min(1, stretch * 2);
-      Vec3 center = from.add(axis.scale(startDistance + linkLength * 0.5));
-      Vec3 across = index % 2 == 0 ? first : second;
-      Vec3 normal = axis.cross(across);
-      int light = light(center);
-      center = center.subtract(view);
-      for (int edge = 0; edge < AXIAL.length; edge++) {
-        int next = (edge + 1) % AXIAL.length;
-        Vec3 start = axis.scale(AXIAL[edge] * stretch).add(across.scale(SIDE[edge] * width));
-        Vec3 end = axis.scale(AXIAL[next] * stretch).add(across.scale(SIDE[next] * width));
-        int shade = edge < 3 ? 0xff8a929e : 0xff56616c;
-        vertex(vertices, pose, center.add(start), normal, shade, light);
-        vertex(vertices, pose, center.add(end), normal, shade, light);
-        vertex(vertices, pose, center.add(end.scale(0.58)), normal, shade, light);
-        vertex(vertices, pose, center.add(start.scale(0.58)), normal, shade, light);
+    buffers.endBatch(CHAIN);
+    stack.pushPose();
+    try {
+      if (headId.getNamespace().equals("endurance")) {
+        // A blocked visual route can stop at an earlier bend. Keep the head at the impact.
+        Vec3 socket = route.getLast();
+        if (route.size() < 2 || socket.distanceTo(head) > NECK_LENGTH + 1.0E-5) {
+          var offset = rotation.transform(new Vector3f(0, -NECK_LENGTH, 0));
+          socket = head.add(offset.x, offset.y, offset.z);
+        }
+        var lastLink = route.size() > 1 ? route.get(route.size() - 2) : route.getFirst();
+        HookSocketProjection.placeFlatHead(
+            stack, camera.rotation(), socket.subtract(view), lastLink.subtract(view));
+        var type =
+            RenderType.entityCutoutNoCull(
+                headId.withPath("textures/item/" + headId.getPath() + ".png"));
+        var sprite = buffers.getBuffer(type);
+        int light = light(head);
+        var pose = stack.last();
+        float half = HookSocketProjection.HEAD_SIZE / 2;
+        vertex(sprite, pose, new Vec3(-half, -half, 0), 0, 1, light);
+        vertex(sprite, pose, new Vec3(half, -half, 0), 1, 1, light);
+        vertex(sprite, pose, new Vec3(half, half, 0), 1, 0, light);
+        vertex(sprite, pose, new Vec3(-half, half, 0), 0, 0, light);
+        buffers.endBatch(type);
+      } else {
+        // Add-ons own the NONE transform of their head item.
+        stack.translate(head.x - view.x, head.y - view.y, head.z - view.z);
+        stack.mulPose(rotation);
+        stack.scale(0.6F, 0.6F, 0.6F);
+        stack.translate(0, -0.375, 0);
+        minecraft
+            .getItemRenderer()
+            .renderStatic(
+                new ItemStack(BuiltInRegistries.ITEM.get(headId)),
+                ItemDisplayContext.NONE,
+                light(head),
+                OverlayTexture.NO_OVERLAY,
+                stack,
+                buffers,
+                level,
+                0);
       }
+    } finally {
+      stack.popPose();
     }
   }
 
-  private static void drawConnectorFace(
-      VertexConsumer vertices,
-      PoseStack.Pose pose,
-      Vec3 base,
-      Vec3 end,
-      Vec3 across,
-      Vec3 normal,
-      int light) {
-    // The pin stays visible when the end link is edge-on.
-    Vec3 halfWidth = across.scale(0.012);
-    int steel = 0xff56616c;
-    vertex(vertices, pose, base.add(halfWidth), normal, steel, light);
-    vertex(vertices, pose, end.add(halfWidth), normal, steel, light);
-    vertex(vertices, pose, end.subtract(halfWidth), normal, steel, light);
-    vertex(vertices, pose, base.subtract(halfWidth), normal, steel, light);
+  private static void drawStrip(
+      VertexConsumer vertices, PoseStack.Pose pose, Vec3 from, Vec3 to, Vec3 view) {
+    var start = from.subtract(view);
+    var end = to.subtract(view);
+    var side = start.cross(end);
+    if (side.lengthSqr() < 1.0E-12) return;
+    var width = side.normalize().scale(0.026);
+    float repeats = (float) from.distanceTo(to) / 0.16F;
+    int a = light(from);
+    int b = light(to);
+    vertex(vertices, pose, start.subtract(width), 0, 0, a);
+    vertex(vertices, pose, start.add(width), 0, 1, a);
+    vertex(vertices, pose, end.add(width), repeats, 1, b);
+    vertex(vertices, pose, end.subtract(width), repeats, 0, b);
   }
 
   private static int light(Vec3 point) {
@@ -474,19 +497,24 @@ public final class HookClient {
   }
 
   private static void vertex(
-      VertexConsumer output, PoseStack.Pose pose, Vec3 point, Vec3 normal, int shade, int light) {
+      VertexConsumer output, PoseStack.Pose pose, Vec3 point, float u, float v, int light) {
     output
         .addVertex(pose, (float) point.x, (float) point.y, (float) point.z)
-        .setColor(shade)
-        .setUv(0.5F, 0.5F)
+        .setColor(0xffffffff)
+        .setUv(u, v)
         .setOverlay(OverlayTexture.NO_OVERLAY)
         .setLight(light)
-        .setNormal(pose, (float) normal.x, (float) normal.y, (float) normal.z);
+        .setNormal(pose, 0, 0, 1);
   }
 
   record Frame(
       HookNetwork.Snapshot snapshot, HookVisualTrack motion, long tick, long handSwapTick) {}
 
   private record HandSocket(
-      int owner, InteractionHand hand, Vector4f clip, float depth, long tick, float weight) {}
+      int owner,
+      InteractionHand hand,
+      Vector4f clip,
+      float depth,
+      long tick,
+      HookFirstPersonPose.Motion motion) {}
 }

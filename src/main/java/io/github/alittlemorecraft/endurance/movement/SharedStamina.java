@@ -9,6 +9,8 @@ import java.util.WeakHashMap;
 import net.minecraft.core.Holder;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.sounds.SoundEvents;
+import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.entity.ai.attributes.Attribute;
 import net.minecraft.world.entity.ai.attributes.AttributeModifier;
 import net.minecraft.world.entity.ai.attributes.Attributes;
@@ -50,6 +52,7 @@ public final class SharedStamina {
     Sample sample = beforeUpdate(player, reserve);
     boolean gliding = GliderFlight.update(player, reserve.hasAvailableStamina());
     if (!reserve.isEnabled()) {
+      sample.warning.reset();
       applyExhaustionSpeed(player, false);
       StaminaNetwork.sync(player, reserve);
       return;
@@ -62,10 +65,27 @@ public final class SharedStamina {
             ? sustainedActivity(player, sample.conveyor)
             : null;
     if (custom != null) {
+      sample.warning.pause();
       double cost = player.isCreative() ? 0 : exertionCost(player, custom.cost(), null);
       reserve.tick(-cost, custom.recoveryDelay());
     } else {
-      reserve.tick(delta(player, activity), activity.recoveryDelay);
+      double change = delta(player, activity);
+      double before = reserve.stamina();
+      reserve.tick(change, activity.recoveryDelay);
+      if (activity == Activity.SUPPORTED
+          && (reserve.stamina() > before || reserve.stamina() >= reserve.maxStamina())) {
+        sample.warning.reset();
+      } else if (!reserve.isDepleted()
+          && (activity == Activity.HOOK
+              || activity == Activity.HANDLE
+              || activity == Activity.GLIDING)) {
+        if (sample.warning.due(reserve.stamina() + reserve.extraStamina(), -change)) {
+          player.playNotifySound(
+              SoundEvents.NOTE_BLOCK_PLING.value(), SoundSource.PLAYERS, 0.8F, 0.65F);
+        }
+      } else {
+        sample.warning.pause();
+      }
     }
     afterUpdate(player, reserve, activity);
     StaminaNetwork.sync(player, reserve);
@@ -93,6 +113,7 @@ public final class SharedStamina {
   private static double delta(ServerPlayer player, Activity activity) {
     double rate =
         switch (activity) {
+          case HOOK -> Hooks.hangingRate(player, activity.rate);
           case RUNNING -> -StaminaConfig.SPRINT.get();
           case SWIMMING -> -StaminaConfig.SWIM.get();
           case CLIMBING -> -StaminaConfig.CLIMB.get();
@@ -305,6 +326,7 @@ public final class SharedStamina {
     private boolean conveyor;
     private int exhaustionTick = Integer.MIN_VALUE;
     private Restraint warned;
+    private final StaminaWarning warning = new StaminaWarning();
 
     private void ascent(ServerPlayer player) {
       var currentLevel = player.level();

@@ -13,16 +13,16 @@
   },
   "perspectives": {
     "firstperson_righthand": {
-      "parent": "endurance:item/equipment/held/grappling_hook_handle"
+      "parent": "endurance:item/equipment/deployed_grip"
     },
     "firstperson_lefthand": {
-      "parent": "endurance:item/equipment/held/grappling_hook_handle"
+      "parent": "endurance:item/equipment/deployed_grip"
     },
     "thirdperson_righthand": {
-      "parent": "endurance:item/equipment/held/grappling_hook_handle"
+      "parent": "endurance:item/equipment/deployed_grip"
     },
     "thirdperson_lefthand": {
-      "parent": "endurance:item/equipment/held/grappling_hook_handle"
+      "parent": "endurance:item/equipment/deployed_grip"
     }
   }
 }

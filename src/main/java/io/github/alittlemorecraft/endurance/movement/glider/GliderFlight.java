@@ -40,6 +40,7 @@ public final class GliderFlight {
       TagKey.create(Registries.BLOCK, GliderTiers.id("geyser_updrafts"));
   private static final Map<ServerPlayer, ServerFlight> SERVER = new WeakHashMap<>();
   private static final Map<Player, Phase> CLIENT = new WeakHashMap<>();
+  private static final double STEEP_SINK = 0.20;
   private static final double AUTO_DEPLOY_DISTANCE = 1.45;
 
   private GliderFlight() {}
@@ -62,18 +63,19 @@ public final class GliderFlight {
             && tier != null
             && !player.onClimbable()
             && !SharedStamina.blocksGlider(player);
-    double updraft = available && hasStamina ? updraft(player) : 0;
     // Once open, a moment of upward or level travel cannot fold the canopy.
     boolean canDeploy =
         available
             && (previous != Phase.FOLDED
                 || flight.descending && player.fallDistance >= AUTO_DEPLOY_DISTANCE);
-    var phase = flight.descent.update(endsDescent, canDeploy, hasStamina);
+    flight.descent.update(endsDescent, canDeploy, hasStamina);
+    var phase = flight.descent.setSteep(player.tickCount < flight.steepUntil);
+    if (phase != Phase.STEEP) flight.steepUntil = 0;
     if (phase != previous) changedPhase(player, previous, phase);
     if (phase != Phase.FOLDED && tier != null) {
       if (player.connection != null) player.connection.aboveGroundTickCount = 0;
       player.setDeltaMovement(
-          glideMovement(player, player.getDeltaMovement(), tier, phase, updraft));
+          glideMovement(player, player.getDeltaMovement(), tier, phase, hasStamina));
     }
     return phase != Phase.FOLDED;
   }
@@ -103,6 +105,7 @@ public final class GliderFlight {
             && !SharedStamina.blocksGlider(server);
     var previous = flight.descent.phase();
     if (!flight.descent.toggle(canReopen, hasStamina)) return false;
+    flight.steepUntil = 0;
     changedPhase(server, previous, flight.descent.phase());
     return true;
   }
@@ -148,13 +151,34 @@ public final class GliderFlight {
     var tier = GliderTiers.tier(player.getMainHandItem());
     if (phase == Phase.FOLDED || tier == null) return velocity;
     boolean hasStamina = player.isCreative() || StaminaReserve.get(player).hasAvailableStamina();
-    return glideMovement(player, velocity, tier, phase, hasStamina ? updraft(player) : 0);
+    return glideMovement(player, velocity, tier, phase, hasStamina);
+  }
+
+  public static void sendDescent(Player player, boolean held) {
+    Phase current = phase(player);
+    if (current != Phase.GLIDING && current != Phase.STEEP) return;
+    if (held || current == Phase.STEEP) {
+      PacketDistributor.sendToServer(new DescentControl(held));
+      CLIENT.put(player, held ? Phase.STEEP : Phase.GLIDING);
+    }
+  }
+
+  private static void descend(ServerPlayer player, boolean held) {
+    var flight = SERVER.get(player);
+    if (flight == null || !isOpen(player)) return;
+    flight.steepUntil = held ? player.tickCount + 5 : 0;
   }
 
   @SubscribeEvent
   public static void network(RegisterPayloadHandlersEvent event) {
     event
-        .registrar("1")
+        .registrar("2")
+        .playToServer(
+            DescentControl.TYPE,
+            DescentControl.CODEC,
+            (payload, context) -> {
+              if (context.player() instanceof ServerPlayer player) descend(player, payload.held());
+            })
         .playToClient(
             FlightState.TYPE,
             FlightState.STREAM_CODEC,
@@ -225,17 +249,15 @@ public final class GliderFlight {
   }
 
   private static Vec3 glideMovement(
-      Player player, Vec3 velocity, GliderTiers.Tier tier, Phase phase, double updraft) {
-    double targetY = -tier.sink;
-    if (phase == Phase.GLIDING && updraft > 0) {
-      targetY =
-          tier == GliderTiers.Tier.BASIC
-              ? Math.min(-0.02, targetY + updraft * 0.15)
-              : targetY + updraft * 0.30;
-    }
+      Player player, Vec3 velocity, GliderItem tier, Phase phase, boolean hasStamina) {
+    double targetY =
+        phase == Phase.GLIDING ? tier.verticalSpeed(hasStamina ? updraft(player) : 0) : -tier.sink;
+    if (!Double.isFinite(targetY)) targetY = -tier.sink;
+    double y =
+        phase == Phase.STEEP ? -Math.max(STEEP_SINK, tier.sink) : Math.max(velocity.y, targetY);
     player.fallDistance = 0;
     if (player.isUsingItem()) player.stopUsingItem();
-    return new Vec3(velocity.x, Math.max(velocity.y, targetY), velocity.z);
+    return new Vec3(velocity.x, y, velocity.z);
   }
 
   private static double updraft(Player player) {
@@ -273,9 +295,21 @@ public final class GliderFlight {
     private final GliderDescent descent = new GliderDescent();
     private double previousHeight;
     private boolean descending;
+    private int steepUntil;
 
     ServerFlight(ServerPlayer player) {
       previousHeight = player.getY();
+    }
+  }
+
+  private record DescentControl(boolean held) implements CustomPacketPayload {
+    static final Type<DescentControl> TYPE = new Type<>(GliderTiers.id("glider_descent"));
+    static final StreamCodec<RegistryFriendlyByteBuf, DescentControl> CODEC =
+        StreamCodec.composite(ByteBufCodecs.BOOL, DescentControl::held, DescentControl::new);
+
+    @Override
+    public Type<DescentControl> type() {
+      return TYPE;
     }
   }
 

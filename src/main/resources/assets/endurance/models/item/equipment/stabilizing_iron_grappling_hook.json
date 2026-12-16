@@ -1,0 +1,28 @@
+{
+  "loader": "neoforge:separate_transforms",
+  "gui_light": "front",
+  "base": {
+    "parent": "endurance:item/equipment/flat_handheld",
+    "textures": {
+      "layer0": "endurance:item/iron_grappling_hook"
+    }
+  },
+  "textures": {
+    "layer0": "endurance:item/iron_grappling_hook",
+    "particle": "#layer0"
+  },
+  "perspectives": {
+    "firstperson_righthand": {
+      "parent": "endurance:item/equipment/stabilizing_iron_grappling_hook_grip"
+    },
+    "firstperson_lefthand": {
+      "parent": "endurance:item/equipment/stabilizing_iron_grappling_hook_grip"
+    },
+    "thirdperson_righthand": {
+      "parent": "endurance:item/equipment/stabilizing_iron_grappling_hook_grip"
+    },
+    "thirdperson_lefthand": {
+      "parent": "endurance:item/equipment/stabilizing_iron_grappling_hook_grip"
+    }
+  }
+}

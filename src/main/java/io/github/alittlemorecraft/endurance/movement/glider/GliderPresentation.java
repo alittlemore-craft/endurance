@@ -10,6 +10,7 @@ import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.component.DyedItemColor;
 import net.neoforged.api.distmarker.Dist;
+import net.neoforged.bus.api.EventPriority;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.fml.common.asm.enumextension.EnumProxy;
@@ -54,22 +55,16 @@ public final class GliderPresentation {
 
   @SubscribeEvent
   public static void colors(RegisterColorHandlersEvent.Item event) {
-    event.register(
-        (stack, layer) -> color(stack, layer, GliderTiers.Tier.BASIC), GliderTiers.BASIC.get());
-    event.register(
-        (stack, layer) -> color(stack, layer, GliderTiers.Tier.WOVEN), GliderTiers.WOVEN.get());
-    event.register(
-        (stack, layer) -> color(stack, layer, GliderTiers.Tier.REINFORCED),
-        GliderTiers.REINFORCED.get());
+    for (var item : GliderItem.registered()) {
+      event.register(
+          (stack, layer) -> layer == 0 ? DyedItemColor.getOrDefault(stack, item.undyedColor) : -1,
+          item);
+    }
   }
 
-  private static int color(ItemStack stack, int layer, GliderTiers.Tier tier) {
-    return layer == 0 ? DyedItemColor.getOrDefault(stack, tier.undyedColor) : -1;
-  }
-
-  @SubscribeEvent
+  @SubscribeEvent(priority = EventPriority.LOWEST)
   public static void extensions(RegisterClientExtensionsEvent event) {
-    event.registerItem(
+    var pose =
         new IClientItemExtensions() {
           @Override
           public HumanoidModel.ArmPose getArmPose(
@@ -80,10 +75,10 @@ public final class GliderPresentation {
                 ? ARMS.getValue()
                 : null;
           }
-        },
-        GliderTiers.BASIC.get(),
-        GliderTiers.WOVEN.get(),
-        GliderTiers.REINFORCED.get());
+        };
+    for (var item : GliderItem.registered()) {
+      if (!event.isItemRegistered(item)) event.registerItem(pose, item);
+    }
   }
 
   private static void holdCanopy(HumanoidModel<?> model, LivingEntity player, HumanoidArm arm) {

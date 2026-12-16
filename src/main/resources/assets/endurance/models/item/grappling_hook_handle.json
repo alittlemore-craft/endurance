@@ -2,7 +2,7 @@
   "loader": "neoforge:separate_transforms",
   "gui_light": "front",
   "base": {
-    "parent": "minecraft:item/handheld",
+    "parent": "endurance:item/equipment/flat_handheld",
     "textures": {
       "layer0": "endurance:item/grappling_hook_handle"
     }
@@ -11,18 +11,5 @@
     "layer0": "endurance:item/grappling_hook_handle",
     "particle": "#layer0"
   },
-  "perspectives": {
-    "firstperson_righthand": {
-      "parent": "endurance:item/equipment/held/grappling_hook_handle"
-    },
-    "firstperson_lefthand": {
-      "parent": "endurance:item/equipment/held/grappling_hook_handle"
-    },
-    "thirdperson_righthand": {
-      "parent": "endurance:item/equipment/held/grappling_hook_handle"
-    },
-    "thirdperson_lefthand": {
-      "parent": "endurance:item/equipment/held/grappling_hook_handle"
-    }
-  }
+  "perspectives": {}
 }

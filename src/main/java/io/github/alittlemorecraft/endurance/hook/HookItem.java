@@ -1,6 +1,9 @@
 package io.github.alittlemorecraft.endurance.hook;
 
 import java.util.List;
+import java.util.Objects;
+import java.util.function.Predicate;
+import java.util.function.Supplier;
 import net.minecraft.ChatFormatting;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.core.registries.Registries;
@@ -16,19 +19,43 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.TooltipFlag;
 import net.minecraft.world.item.enchantment.Enchantment;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.state.BlockState;
 
-public final class HookItem extends Item {
+public class HookItem extends Item {
   private static final ResourceKey<Enchantment> LONG_REACH = enchantment("long_reach");
   private static final ResourceKey<Enchantment> AGILITY = enchantment("agility");
   private static final ResourceKey<Enchantment> GENTLE_TOUCH = enchantment("gentle_touch");
   public static final float REEL_IN = 0.115F;
   public static final float REEL_OUT = 0.1725F;
 
-  private final HookItems.Material material;
+  private final Supplier<? extends Item> head;
+  private final int reach;
+  private final int enchantability;
+  private final Predicate<ItemStack> repair;
 
-  HookItem(Properties properties, HookItems.Material material) {
+  /** Register the head as a separate item. Its model also renders the thrown hook. */
+  public HookItem(
+      Properties properties,
+      Supplier<? extends Item> head,
+      int reach,
+      int enchantability,
+      Predicate<ItemStack> repair) {
     super(properties);
-    this.material = material;
+    if (reach < 1 || enchantability < 0)
+      throw new IllegalArgumentException("Invalid hook properties");
+    this.head = Objects.requireNonNull(head);
+    this.reach = reach;
+    this.enchantability = enchantability;
+    this.repair = Objects.requireNonNull(repair);
+  }
+
+  public final Item head() {
+    return head.get();
+  }
+
+  /** Pure server-side surface filter. May run more than once while tracing a catch. */
+  public boolean canAttach(BlockState state) {
+    return true;
   }
 
   @Override
@@ -40,18 +67,19 @@ public final class HookItem extends Item {
 
   @Override
   public int getEnchantmentValue(ItemStack stack) {
-    return material.enchantability;
+    return enchantability;
   }
 
   @Override
   public boolean isValidRepairItem(ItemStack stack, ItemStack ingredient) {
-    return ingredient.is(material.repairMaterial);
+    return repair.test(ingredient);
   }
 
   @Override
   public void appendHoverText(
       ItemStack stack, TooltipContext context, List<Component> tooltip, TooltipFlag flag) {
     int range = range(stack, context.registries());
+    tooltip.add(Grip.of(stack).description());
     tooltip.add(
         Component.translatable("item.endurance.hook.range", range).withStyle(ChatFormatting.GRAY));
     tooltip.add(Component.translatable("item.endurance.hook.use").withStyle(ChatFormatting.GRAY));
@@ -68,7 +96,7 @@ public final class HookItem extends Item {
   }
 
   private int range(ItemStack stack, HolderLookup.Provider registries) {
-    return material.range + (int) (3.5 * enchantmentLevel(stack, registries, LONG_REACH));
+    return reach + (int) (3.5 * enchantmentLevel(stack, registries, LONG_REACH));
   }
 
   public float reelSpeed(ItemStack stack, Level level) {
@@ -81,10 +109,6 @@ public final class HookItem extends Item {
 
   public float gentleTouch(ItemStack stack, Level level) {
     return enchantmentLevel(stack, level.registryAccess(), GENTLE_TOUCH);
-  }
-
-  HookItems.Material material() {
-    return material;
   }
 
   private static int enchantmentLevel(

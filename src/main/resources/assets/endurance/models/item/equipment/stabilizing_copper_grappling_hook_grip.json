@@ -1,0 +1,7 @@
+{
+  "parent": "endurance:item/equipment/flat_handheld",
+  "textures": {
+    "layer0": "endurance:item/copper_grappling_hook",
+    "layer1": "endurance:item/stabilizing_grip"
+  }
+}

@@ -3,7 +3,6 @@ package io.github.alittlemorecraft.endurance.movement.glider;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.math.Axis;
 import io.github.alittlemorecraft.endurance.EnduranceMod;
-import java.util.Map;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.model.PlayerModel;
 import net.minecraft.client.model.geom.ModelPart;
@@ -34,11 +33,6 @@ import org.joml.Vector3f;
 @EventBusSubscriber(modid = EnduranceMod.MOD_ID, value = Dist.CLIENT)
 public final class GliderFlightRendering
     extends RenderLayer<AbstractClientPlayer, PlayerModel<AbstractClientPlayer>> {
-  private static final Map<GliderTiers.Tier, ModelResourceLocation> OPEN =
-      Map.of(
-          GliderTiers.Tier.BASIC, openModel("basic"),
-          GliderTiers.Tier.WOVEN, openModel("woven"),
-          GliderTiers.Tier.REINFORCED, openModel("reinforced"));
   private static final float HAND_DEPTH = -0.49F;
   private static final float HAND_SPREAD = 0.34F;
 
@@ -48,7 +42,8 @@ public final class GliderFlightRendering
 
   @SubscribeEvent
   public static void registerModels(ModelEvent.RegisterAdditional event) {
-    OPEN.values().forEach(event::register);
+    for (var item : GliderItem.registered())
+      event.register(ModelResourceLocation.standalone(item.canopy));
   }
 
   @SubscribeEvent
@@ -196,11 +191,7 @@ public final class GliderFlightRendering
             buffers,
             light,
             OverlayTexture.NO_OVERLAY,
-            game.getModelManager().getModel(OPEN.get(tier)));
-  }
-
-  private static ModelResourceLocation openModel(String tier) {
-    return ModelResourceLocation.standalone(GliderTiers.id("item/" + tier + "_glider_open"));
+            game.getModelManager().getModel(ModelResourceLocation.standalone(tier.canopy)));
   }
 
   private record Arms(

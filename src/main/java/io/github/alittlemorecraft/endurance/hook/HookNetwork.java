@@ -23,7 +23,7 @@ final class HookNetwork {
 
   @SubscribeEvent
   public static void register(RegisterPayloadHandlersEvent event) {
-    var registrar = event.registrar("4");
+    var registrar = event.registrar("5");
     registrar.playToServer(
         Controls.TYPE,
         Controls.CODEC,
@@ -38,22 +38,29 @@ final class HookNetwork {
     PacketDistributor.sendToPlayersTrackingEntityAndSelf(player, snapshot);
   }
 
-  record Controls(boolean in, boolean out, boolean jump, int sequence)
+  record Controls(boolean in, boolean out, boolean jump, boolean steering, int sequence)
       implements CustomPacketPayload {
-    static final Controls IDLE = new Controls(false, false, false, 0);
+    static final Controls IDLE = new Controls(false, false, false, false, 0);
     static final Type<Controls> TYPE = new Type<>(Hooks.id("hook_controls"));
     static final StreamCodec<RegistryFriendlyByteBuf, Controls> CODEC =
         StreamCodec.of(
             (buffer, controls) -> {
               buffer.writeByte(
-                  (controls.in ? 1 : 0) | (controls.out ? 2 : 0) | (controls.jump ? 4 : 0));
+                  (controls.in ? 1 : 0)
+                      | (controls.out ? 2 : 0)
+                      | (controls.jump ? 4 : 0)
+                      | (controls.steering ? 8 : 0));
               buffer.writeVarInt(controls.sequence);
             },
             buffer -> {
               int flags = buffer.readUnsignedByte();
-              if ((flags & ~7) != 0) throw new DecoderException("Invalid Endurance hook controls");
+              if ((flags & ~15) != 0) throw new DecoderException("Invalid Endurance hook controls");
               return new Controls(
-                  (flags & 1) != 0, (flags & 2) != 0, (flags & 4) != 0, buffer.readVarInt());
+                  (flags & 1) != 0,
+                  (flags & 2) != 0,
+                  (flags & 4) != 0,
+                  (flags & 8) != 0,
+                  buffer.readVarInt());
             });
 
     @Override
