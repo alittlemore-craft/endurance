@@ -15,6 +15,7 @@ import net.minecraft.client.renderer.entity.layers.RenderLayer;
 import net.minecraft.client.renderer.entity.player.PlayerRenderer;
 import net.minecraft.client.renderer.texture.OverlayTexture;
 import net.minecraft.client.resources.PlayerSkin;
+import net.minecraft.client.resources.model.BakedModel;
 import net.minecraft.client.resources.model.ModelResourceLocation;
 import net.minecraft.util.Mth;
 import net.minecraft.world.InteractionHand;
@@ -94,6 +95,41 @@ public final class GliderFlightRendering
     return transform.last().pose().transformPosition(new Vector3f(lateral / 16, 8.8F / 16, 0));
   }
 
+  public static void folded(
+      ItemStack stack,
+      ItemDisplayContext context,
+      boolean leftHand,
+      PoseStack pose,
+      MultiBufferSource buffers,
+      int light,
+      BakedModel model) {
+    if (!GliderTiers.builtIn(stack.getItem())) return;
+    var player = Minecraft.getInstance().player;
+    if (player == null || GliderFlight.isOpen(player)) return;
+
+    // The sprite and the folded model use different display transforms. Anchor their lower
+    // handles to the same palm, keeping vanilla swing and equip motion on both.
+    var itemPose = new PoseStack();
+    model.applyTransform(context, itemPose, leftHand);
+    var grip = itemPose.last().pose().transformPosition(0, -5F / 16F, 0, new Vector3f());
+    int side = leftHand ? -1 : 1;
+    pose.translate(-side * 0.095F, 0.215F, -0.06F);
+    if (!player.isInvisible()) {
+      var arms = player.getSkin().model() == PlayerSkin.Model.SLIM ? Arms.SLIM : Arms.WIDE;
+      pose.pushPose();
+      try {
+        pose.mulPose(new Quaternionf().rotationTo(0, 1, 0, -side * 0.41F, 0.54F, -0.74F));
+        pose.scale(0.82F, 0.82F, 0.82F);
+        pose.translate(0, -10.8F / 16F, 0);
+        drawSkin(pose, buffers, light, player, arms, side);
+      } finally {
+        pose.popPose();
+      }
+    }
+    pose.scale(0.82F, 0.82F, 0.82F);
+    pose.translate(-grip.x, -grip.y, -grip.z);
+  }
+
   @SubscribeEvent
   public static void firstPerson(RenderHandEvent event) {
     var game = Minecraft.getInstance();
@@ -116,53 +152,53 @@ public final class GliderFlightRendering
       drawCanopy(
           pose, event.getMultiBufferSource(), event.getPackedLight(), player.getMainHandItem());
       pose.popPose();
-      drawArm(
-          event, player, arms.right(), arms.rightSleeve(), PlayerModelPart.RIGHT_SLEEVE, 1, height);
-      drawArm(
-          event, player, arms.left(), arms.leftSleeve(), PlayerModelPart.LEFT_SLEEVE, -1, height);
+      drawArm(event, player, arms, 1, height);
+      drawArm(event, player, arms, -1, height);
     } finally {
       pose.popPose();
     }
   }
 
   private static void drawArm(
-      RenderHandEvent event,
-      AbstractClientPlayer player,
-      ModelPart arm,
-      ModelPart sleeve,
-      PlayerModelPart sleevePart,
-      int side,
-      float height) {
+      RenderHandEvent event, AbstractClientPlayer player, Arms arms, int side, float height) {
     // Start the sleeve beyond the edge of the forward view and keep the palm on the bar.
     var forearm = new Vector3f(side * 0.65F, height - 0.36F, HAND_DEPTH + 0.055F);
     var reach = new Vector3f(side * HAND_SPREAD, height, HAND_DEPTH).sub(forearm);
     float length = reach.length();
     reach.div(length);
     var pose = event.getPoseStack();
-    var buffers = event.getMultiBufferSource();
-    var texture = player.getSkin().texture();
     pose.pushPose();
     try {
       pose.translate(forearm.x, forearm.y, forearm.z);
       pose.mulPose(new Quaternionf().rotationTo(0, 1, 0, reach.x, reach.y, reach.z));
       pose.scale(0.82F, length / (11F / 16F), 0.82F);
-      float palm = player.getSkin().model() == PlayerSkin.Model.SLIM ? 0.5F : 1.0F;
-      pose.translate((side * palm - arm.x) / 16F, (2 - arm.y) / 16F, -arm.z / 16F);
-      int light = event.getPackedLight();
-      arm.render(
-          pose,
-          buffers.getBuffer(RenderType.entitySolid(texture)),
-          light,
-          OverlayTexture.NO_OVERLAY);
-      if (player.isModelPartShown(sleevePart)) {
-        sleeve.render(
-            pose,
-            buffers.getBuffer(RenderType.entityTranslucent(texture)),
-            light,
-            OverlayTexture.NO_OVERLAY);
-      }
+      drawSkin(pose, event.getMultiBufferSource(), event.getPackedLight(), player, arms, side);
     } finally {
       pose.popPose();
+    }
+  }
+
+  private static void drawSkin(
+      PoseStack pose,
+      MultiBufferSource buffers,
+      int light,
+      AbstractClientPlayer player,
+      Arms arms,
+      int side) {
+    var arm = side > 0 ? arms.right() : arms.left();
+    var sleeve = side > 0 ? arms.rightSleeve() : arms.leftSleeve();
+    var sleevePart = side > 0 ? PlayerModelPart.RIGHT_SLEEVE : PlayerModelPart.LEFT_SLEEVE;
+    var texture = player.getSkin().texture();
+    float palm = player.getSkin().model() == PlayerSkin.Model.SLIM ? 0.5F : 1.0F;
+    pose.translate((side * palm - arm.x) / 16F, (2 - arm.y) / 16F, -arm.z / 16F);
+    arm.render(
+        pose, buffers.getBuffer(RenderType.entitySolid(texture)), light, OverlayTexture.NO_OVERLAY);
+    if (player.isModelPartShown(sleevePart)) {
+      sleeve.render(
+          pose,
+          buffers.getBuffer(RenderType.entityTranslucent(texture)),
+          light,
+          OverlayTexture.NO_OVERLAY);
     }
   }
 

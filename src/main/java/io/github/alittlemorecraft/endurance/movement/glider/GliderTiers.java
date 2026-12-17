@@ -40,6 +40,7 @@ public final class GliderTiers {
 
   public static void register(IEventBus bus) {
     ITEMS.register(bus);
+    GliderDecoration.register(bus);
     bus.addListener(GliderTiers::creativeContents);
   }
 
@@ -52,6 +53,10 @@ public final class GliderTiers {
       event.accept(WOVEN_CANOPY);
       event.accept(REINFORCED_CANOPY);
     }
+  }
+
+  static boolean builtIn(Item item) {
+    return item == BASIC.get() || item == WOVEN.get() || item == REINFORCED.get();
   }
 
   public static boolean isGlider(ItemStack stack) {

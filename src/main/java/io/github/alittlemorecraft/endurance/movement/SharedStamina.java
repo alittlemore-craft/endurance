@@ -52,6 +52,7 @@ public final class SharedStamina {
     Sample sample = beforeUpdate(player, reserve);
     boolean gliding = GliderFlight.update(player, reserve.hasAvailableStamina());
     if (!reserve.isEnabled()) {
+      reserve.observeChanges();
       sample.warning.reset();
       applyExhaustionSpeed(player, false);
       StaminaNetwork.sync(player, reserve);

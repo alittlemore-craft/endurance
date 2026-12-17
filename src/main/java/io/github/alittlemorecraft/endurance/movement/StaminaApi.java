@@ -6,9 +6,27 @@ public final class StaminaApi {
   private StaminaApi() {}
 
   public static Snapshot read(ServerPlayer player) {
-    var reserve = StaminaReserve.get(player);
-    return new Snapshot(
-        reserve.stamina(), reserve.extraStamina(), reserve.maxStamina(), reserve.isDepleted());
+    return StaminaReserve.get(player).snapshot();
+  }
+
+  /** Restore ordinary stamina up to current capacity. Returns the amount actually restored. */
+  public static double restore(ServerPlayer player, double amount) {
+    validateGrant(amount);
+    if (!player.isAlive() || player.isSpectator() || !StaminaConfig.isEnabled()) return 0;
+    return StaminaReserve.get(player).restore(amount);
+  }
+
+  /** Keep the larger of the remaining and offered reserves. Returns only the increase. */
+  public static double grantTemporary(ServerPlayer player, double amount) {
+    validateGrant(amount);
+    if (!player.isAlive() || player.isSpectator() || !StaminaConfig.isEnabled()) return 0;
+    return StaminaReserve.get(player).grantTemporary(amount);
+  }
+
+  private static void validateGrant(double amount) {
+    if (!Double.isFinite(amount) || amount <= 0) {
+      throw new IllegalArgumentException("Stamina grant must be finite and positive");
+    }
   }
 
   public static boolean trySpend(ServerPlayer player, double baseCost, int recoveryDelay) {

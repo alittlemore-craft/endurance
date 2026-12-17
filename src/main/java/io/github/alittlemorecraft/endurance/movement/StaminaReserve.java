@@ -6,6 +6,7 @@ import net.minecraft.core.HolderLookup;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.ai.attributes.Attribute;
 import net.minecraft.world.entity.ai.attributes.RangedAttribute;
@@ -13,6 +14,7 @@ import net.minecraft.world.entity.player.Player;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.attachment.AttachmentType;
+import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.common.util.INBTSerializable;
 import net.neoforged.neoforge.event.entity.EntityAttributeModificationEvent;
 import net.neoforged.neoforge.registries.DeferredHolder;
@@ -51,11 +53,14 @@ public final class StaminaReserve implements INBTSerializable<CompoundTag> {
   private final Pool pool;
   private double syncedCapacity = -1;
   private boolean syncedEnabled = true;
+  private StaminaApi.Snapshot observed;
+  private boolean notifying;
   StaminaNetwork.Update sent;
 
   private StaminaReserve(Player player) {
     this.player = player;
     pool = new Pool(maxStamina(), 0, false);
+    observed = snapshot();
   }
 
   public static StaminaReserve get(Player player) {
@@ -92,27 +97,61 @@ public final class StaminaReserve implements INBTSerializable<CompoundTag> {
 
   public void setStamina(double stamina) {
     pool.regular = Math.min(positiveFinite(stamina), maxStamina());
+    observeChanges();
   }
 
   public void setExtraStamina(double stamina) {
     pool.extra = positiveFinite(stamina);
+    observeChanges();
   }
 
   public void setDepleted(boolean depleted) {
     pool.depleted = depleted;
+    observeChanges();
   }
 
-  void recover(double amount) {
-    setStamina(pool.regular + amount);
-    pool.updateDepleted(maxStamina());
+  double restore(double amount) {
+    double restored = pool.restore(amount, maxStamina());
+    observeChanges();
+    return restored;
+  }
+
+  double grantTemporary(double amount) {
+    double granted = pool.grantTemporary(amount);
+    observeChanges();
+    return granted;
   }
 
   void tick(double delta, int delay) {
     pool.tick(delta, delay, maxStamina());
+    observeChanges();
   }
 
   boolean trySpend(double cost, int delay) {
-    return pool.trySpend(cost, delay, maxStamina());
+    boolean spent = pool.trySpend(cost, delay, maxStamina());
+    observeChanges();
+    return spent;
+  }
+
+  StaminaApi.Snapshot snapshot() {
+    return new StaminaApi.Snapshot(stamina(), extraStamina(), maxStamina(), isDepleted());
+  }
+
+  void observeChanges() {
+    if (!(player instanceof ServerPlayer server)) return;
+    var previous = observed;
+    if (previous.regular() == stamina()
+        && previous.temporary() == extraStamina()
+        && previous.capacity() == maxStamina()
+        && previous.depleted() == isDepleted()) return;
+    observed = snapshot();
+    if (notifying) return;
+    notifying = true;
+    try {
+      NeoForge.EVENT_BUS.post(new StaminaChangedEvent(server, previous, observed));
+    } finally {
+      notifying = false;
+    }
   }
 
   void receive(StaminaNetwork.Update update) {
@@ -138,6 +177,7 @@ public final class StaminaReserve implements INBTSerializable<CompoundTag> {
     pool.regular = positiveFinite(tag.getDouble("stamina"));
     pool.extra = positiveFinite(tag.getDouble("extraStamina"));
     pool.depleted = tag.getBoolean("depleted");
+    observed = snapshot();
   }
 
   @SubscribeEvent
@@ -188,6 +228,19 @@ public final class StaminaReserve implements INBTSerializable<CompoundTag> {
       this.depleted = depleted;
     }
 
+    double restore(double amount, double capacity) {
+      double previous = regular;
+      regular = Math.min(capacity, regular + amount);
+      updateDepleted(capacity);
+      return Math.max(0, regular - previous);
+    }
+
+    double grantTemporary(double amount) {
+      double previous = extra;
+      extra = Math.max(amount, extra);
+      return extra - previous;
+    }
+
     void tick(double delta, int delay, double capacity) {
       regular = Math.min(regular, capacity);
       if (delta < 0 && !depleted) {
@@ -218,7 +271,7 @@ public final class StaminaReserve implements INBTSerializable<CompoundTag> {
 
     private void updateDepleted(double capacity) {
       if (depleted) {
-        if (regular >= Math.min(capacity, 3000)) depleted = false;
+        if (capacity > 0 && regular >= Math.min(capacity, 3000)) depleted = false;
       } else if (regular <= 0 && extra <= 0) {
         depleted = true;
       }

@@ -40,6 +40,24 @@
         }
       ],
       "rolls": 1.0
+    },
+    {
+      "rolls": 1,
+      "conditions": [
+        {
+          "condition": "endurance:progression_enabled"
+        },
+        {
+          "condition": "minecraft:random_chance",
+          "chance": 0.05
+        }
+      ],
+      "entries": [
+        {
+          "type": "minecraft:item",
+          "name": "endurance:heartroot"
+        }
+      ]
     }
   ]
 }

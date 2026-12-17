@@ -29,6 +29,40 @@ public final class StaminaReserveTest {
     require(pool.regular == 850 && pool.extra == 40, "capacity changes never eat elixir reserve");
 
     discretePaymentUsesTheSharedPool();
+    grantsRespectCapacityAndExhaustion();
+    zeroCapacityCannotClearExhaustion();
+  }
+
+  private static void zeroCapacityCannotClearExhaustion() {
+    var pool = new StaminaReserve.Pool(30, 10, false);
+    pool.tick(0, 0, 0);
+    require(pool.regular == 0 && !pool.depleted, "Existing extra remains usable");
+    require(pool.trySpend(10, 0, 0) && pool.depleted, "Last extra triggers exhaustion");
+    for (int tick = 0; tick < 4; tick++) {
+      pool.tick(20, 0, 0);
+      require(pool.depleted, "Zero capacity must not alternate exhaustion each tick");
+    }
+    require(pool.restore(100, 0) == 0 && pool.depleted, "A zero grant cannot clear exhaustion");
+    pool.grantTemporary(40);
+    pool.tick(20, 0, 0);
+    require(pool.depleted && pool.extra == 40, "Extra does not bypass exhaustion");
+    pool.tick(20, 0, 40);
+    require(pool.depleted && pool.regular == 20, "Partial recovery after capacity returns");
+    pool.tick(20, 0, 40);
+    require(!pool.depleted && pool.regular == 40, "Full recovery after capacity returns");
+  }
+
+  private static void grantsRespectCapacityAndExhaustion() {
+    var pool = new StaminaReserve.Pool(0, 0, true);
+    require(pool.restore(1000, 1250) == 1000 && pool.depleted, "Rank I needs full recovery");
+    require(pool.grantTemporary(500) == 500 && pool.depleted, "Extra cannot cure exhaustion");
+    require(pool.restore(1000, 1250) == 250 && !pool.depleted, "Report capped restoration");
+    require(pool.restore(1000, 1250) == 0, "Full stamina cannot overflow");
+    require(pool.restore(500, 1500) == 250, "A new rank opens more capacity");
+    require(pool.trySpend(1700, 0, 1500) && pool.extra == 300, "Partly consume extra");
+    require(pool.grantTemporary(200) == 0 && pool.extra == 300, "Weaker offer preserves extra");
+    require(pool.grantTemporary(500) == 200 && pool.extra == 500, "Only replace missing extra");
+    require(pool.grantTemporary(500) == 0 && pool.extra == 500, "Identical grants do not stack");
   }
 
   private static void warningFollowsNetDrain() {

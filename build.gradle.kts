@@ -126,7 +126,7 @@ tasks.jar {
 }
 
 // Standalone fixtures for testing the public API together or independently.
-for (addon in listOf("testhook", "testwing")) {
+for (addon in listOf("testhook", "testwing", "teststamina")) {
   tasks.register<Jar>(addon + "Jar") {
     archiveBaseName.set(addon)
     destinationDirectory.set(layout.buildDirectory.dir("test-addons"))

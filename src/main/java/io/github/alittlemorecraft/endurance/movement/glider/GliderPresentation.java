@@ -57,7 +57,10 @@ public final class GliderPresentation {
   public static void colors(RegisterColorHandlersEvent.Item event) {
     for (var item : GliderItem.registered()) {
       event.register(
-          (stack, layer) -> layer == 0 ? DyedItemColor.getOrDefault(stack, item.undyedColor) : -1,
+          (stack, layer) ->
+              layer == 0 || layer == GliderPatterns.PRINTABLE_CANVAS && GliderTiers.builtIn(item)
+                  ? DyedItemColor.getOrDefault(stack, item.undyedColor)
+                  : -1,
           item);
     }
   }

@@ -39,6 +39,8 @@ public final class StaminaElixirs {
   private static final String TOOLTIP = "endurance.stamina.elixir.";
   private static final DeferredHolder<Item, Item> ENERGIZING_MIXTURE = item("energizing_mixture");
   private static final DeferredHolder<Item, Item> ENDURING_MIXTURE = item("enduring_mixture");
+  private static final DeferredHolder<Item, Item> HEARTROOT = item("heartroot");
+  private static final DeferredHolder<Item, Item> EMBERHEART = item("emberheart");
   private static final DeferredHolder<MobEffect, MobEffect> EFFICIENCY_EFFECT =
       DeferredHolder.create(Registries.MOB_EFFECT, StaminaReserve.id("stamina_efficiency"));
 
@@ -51,6 +53,8 @@ public final class StaminaElixirs {
         helper -> {
           helper.register(ENERGIZING_MIXTURE.getId(), new Item(bottle()));
           helper.register(ENDURING_MIXTURE.getId(), new Item(bottle()));
+          helper.register(HEARTROOT.getId(), new BrewingFind(Formula.ENDURING_2));
+          helper.register(EMBERHEART.getId(), new BrewingFind(Formula.ENDURING_3));
           for (var formula : Formula.values()) {
             helper.register(formula.item.getId(), new Elixir(bottle(), formula));
           }
@@ -60,6 +64,10 @@ public final class StaminaElixirs {
 
   @SubscribeEvent
   public static void creativeContents(BuildCreativeModeTabContentsEvent event) {
+    if (event.getTabKey().equals(CreativeModeTabs.INGREDIENTS)) {
+      event.accept(HEARTROOT.get());
+      event.accept(EMBERHEART.get());
+    }
     if (!event.getTabKey().equals(CreativeModeTabs.FOOD_AND_DRINKS)) return;
     event.accept(ENERGIZING_MIXTURE.get());
     event.accept(ENDURING_MIXTURE.get());
@@ -80,6 +88,16 @@ public final class StaminaElixirs {
     builder.addRecipe(Formula.ENERGIZING_2.ingredient(), goldenCarrot, Formula.ENDURING_2.result());
     builder.addRecipe(Formula.ENERGIZING_3.ingredient(), goldenCarrot, Formula.ENDURING_3.result());
     builder.addRecipe(Formula.ENDURING_2.ingredient(), glowstone, Formula.ENDURING_3.result());
+    if (StaminaBrewingSync.acquisitionEnabled()) {
+      builder.addRecipe(
+          Formula.ENDURING_2.ingredient(),
+          Ingredient.of(HEARTROOT.get()),
+          Formula.VITALITY_1.result());
+      builder.addRecipe(
+          Formula.ENDURING_3.ingredient(),
+          Ingredient.of(EMBERHEART.get()),
+          Formula.VITALITY_2.result());
+    }
   }
 
   private static Item.Properties bottle() {
@@ -90,26 +108,57 @@ public final class StaminaElixirs {
     return DeferredHolder.create(Registries.ITEM, StaminaReserve.id(name));
   }
 
+  private static final class BrewingFind extends Item {
+    private final Formula base;
+
+    BrewingFind(Formula base) {
+      super(new Item.Properties());
+      this.base = base;
+    }
+
+    @Override
+    public void appendHoverText(
+        ItemStack stack, TooltipContext context, List<Component> tooltip, TooltipFlag flag) {
+      var level = context.level();
+      if (level != null && level.potionBrewing().hasMix(base.result(), stack)) {
+        tooltip.add(Component.translatable(TOOLTIP + "brew", base.item.get().getDescription()));
+      }
+    }
+  }
+
   private enum Formula {
     ENERGIZING_1("energizing_elixir_1", 1000, 0, -1, 0),
     ENERGIZING_2("energizing_elixir_2", 2000, 0, 0, 1200),
     ENERGIZING_3("energizing_elixir_3", 3000, 0, 1, 2400),
     ENDURING_1("enduring_elixir_1", 0, 500, -1, 0),
     ENDURING_2("enduring_elixir_2", 0, 1000, -1, 0),
-    ENDURING_3("enduring_elixir_3", 0, 2000, -1, 0);
+    ENDURING_3("enduring_elixir_3", 0, 2000, -1, 0),
+    VITALITY_1("vitality_elixir_1", 1),
+    VITALITY_2("vitality_elixir_2", 2);
 
     private final DeferredHolder<Item, Item> item;
     private final int restore;
     private final int extra;
     private final int efficiencyLevel;
     private final int efficiencyTicks;
+    private final int level;
 
     Formula(String id, int restore, int extra, int efficiencyLevel, int efficiencyTicks) {
+      this(id, restore, extra, efficiencyLevel, efficiencyTicks, 0);
+    }
+
+    Formula(String id, int level) {
+      this(id, 0, 0, -1, 0, level);
+    }
+
+    Formula(
+        String id, int restore, int extra, int efficiencyLevel, int efficiencyTicks, int level) {
       item = item(id);
       this.restore = restore;
       this.extra = extra;
       this.efficiencyLevel = efficiencyLevel;
       this.efficiencyTicks = efficiencyTicks;
+      this.level = level;
     }
 
     private ItemStack result() {
@@ -152,9 +201,14 @@ public final class StaminaElixirs {
     public ItemStack finishUsingItem(ItemStack stack, Level level, LivingEntity user) {
       if (!(user instanceof ServerPlayer player)) return stack;
       var reserve = StaminaReserve.get(player);
-      if (!reserve.isEnabled()) return stack;
-      if (formula.restore > 0) reserve.recover(formula.restore);
-      if (formula.extra > reserve.extraStamina()) reserve.setExtraStamina(formula.extra);
+      if (!reserve.isEnabled() || !player.isAlive() || player.isSpectator()) return stack;
+      if (formula.level > 0 && !StaminaProgression.upgrade(player, formula.level)) {
+        String reason = StaminaConfig.progressionEnabled() ? "order" : "disabled";
+        player.displayClientMessage(Component.translatable(TOOLTIP + reason), true);
+        return stack;
+      }
+      if (formula.restore > 0) StaminaApi.restore(player, formula.restore);
+      if (formula.extra > 0) StaminaApi.grantTemporary(player, formula.extra);
       if (formula.efficiencyTicks > 0) {
         player.addEffect(
             new MobEffectInstance(
@@ -176,6 +230,10 @@ public final class StaminaElixirs {
       if (formula.restore > 0)
         tooltip.add(Component.translatable(TOOLTIP + "restore", formula.restore));
       if (formula.extra > 0) tooltip.add(Component.translatable(TOOLTIP + "extra", formula.extra));
+      if (formula.level > 0) {
+        tooltip.add(Component.translatable(TOOLTIP + "capacity", StaminaProgression.BONUS));
+        tooltip.add(Component.translatable(TOOLTIP + "order"));
+      }
       if (formula.efficiencyTicks > 0)
         tooltip.add(
             Component.translatable(

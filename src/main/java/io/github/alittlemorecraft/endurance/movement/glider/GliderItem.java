@@ -76,6 +76,14 @@ public class GliderItem extends Item {
             .withStyle(ChatFormatting.GRAY));
     lines.add(
         Component.translatable("endurance.glider.hint.exhaustion").withStyle(ChatFormatting.GRAY));
+    if (GliderTiers.builtIn(this)) {
+      lines.add(
+          Component.translatable("endurance.glider.hint.banner").withStyle(ChatFormatting.GRAY));
+      if (GliderDecoration.decorated(stack)) {
+        lines.add(
+            Component.translatable("endurance.glider.hint.wash").withStyle(ChatFormatting.GRAY));
+      }
+    }
   }
 
   @Override

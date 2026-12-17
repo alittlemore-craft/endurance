@@ -2,6 +2,15 @@
 
 [Русский](CHANGELOG.ru.md)
 
+## 0.3.0
+
+- Heartroot from mineshafts and jungle temples turns Enduring Elixir II into Vitality Elixir I. Emberheart from bastions or, much more rarely, ruined Overworld portals turns Enduring Elixir III into Vitality Elixir II. One ingredient brews up to three bottles.
+- Each Vitality Elixir level permanently raises stamina capacity by 250. The two levels work in order and grant no temporary reserve. A duplicate or out-of-order dose stays in the bottle.
+- Permanent upgrades can be suspended without erasing earned levels. A separate setting disables brewing and chest loot while keeping existing Vitality Elixirs usable.
+- Add-ons can restore stamina, grant a temporary reserve and observe changes.
+- The three glider tiers have distinct folded and open shapes. Crafting a glider with a banner consumes the banner and copies its design onto each wing. Dyes preserve the pattern. Washing the glider in a cauldron clears the dye and pattern for one level of water.
+- The player’s hand now grips the folded glider in first person.
+
 ## 0.2.0
 
 - Added two interchangeable grappling hook handles. The soft, leather-wrapped handle reduces stamina use while hanging by 20%. The iron-reinforced stabilizing handle damps swinging when the player releases the movement keys.
