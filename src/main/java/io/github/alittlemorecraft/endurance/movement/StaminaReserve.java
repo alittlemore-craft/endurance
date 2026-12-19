@@ -33,6 +33,14 @@ public final class StaminaReserve implements INBTSerializable<CompoundTag> {
   public static final DeferredHolder<Attribute, Attribute> RECOVERY = attribute("stamina_recovery");
   public static final DeferredHolder<Attribute, Attribute> EXERTION_COST =
       attribute("stamina_cost_multiplier");
+  public static final DeferredHolder<Attribute, Attribute> HOOK_COST =
+      attribute("hook_stamina_cost_multiplier");
+  public static final DeferredHolder<Attribute, Attribute> MOVEMENT_COST =
+      attribute("movement_stamina_cost_multiplier");
+  public static final DeferredHolder<Attribute, Attribute> CLIMB_COST =
+      attribute("climb_stamina_cost_multiplier");
+  public static final DeferredHolder<Attribute, Attribute> JUMP_COST =
+      attribute("ground_jump_stamina_cost");
   public static final DeferredHolder<Attribute, Attribute> GLIDING_EFFICIENCY =
       attribute("paragliding_stamina_efficiency");
   public static final DeferredHolder<Attribute, Attribute> RUNNING_EFFICIENCY =
@@ -45,6 +53,10 @@ public final class StaminaReserve implements INBTSerializable<CompoundTag> {
           EFFICIENCY,
           RECOVERY,
           EXERTION_COST,
+          HOOK_COST,
+          MOVEMENT_COST,
+          CLIMB_COST,
+          JUMP_COST,
           GLIDING_EFFICIENCY,
           RUNNING_EFFICIENCY,
           SWIMMING_EFFICIENCY);
@@ -187,9 +199,16 @@ public final class StaminaReserve implements INBTSerializable<CompoundTag> {
         Registries.ATTRIBUTE,
         helper -> {
           for (var attribute : ATTRIBUTES) {
-            double base = attribute == MAX_STAMINA ? HUMAN_RESERVE : 1;
+            double base = attribute == MAX_STAMINA ? HUMAN_RESERVE : attribute == JUMP_COST ? 0 : 1;
             double minimum =
-                attribute == MAX_STAMINA || attribute == EXERTION_COST ? 0 : -Double.MAX_VALUE;
+                attribute == MAX_STAMINA
+                        || attribute == EXERTION_COST
+                        || attribute == HOOK_COST
+                        || attribute == MOVEMENT_COST
+                        || attribute == CLIMB_COST
+                        || attribute == JUMP_COST
+                    ? 0
+                    : -Double.MAX_VALUE;
             String description = "attribute.endurance." + attribute.getId().getPath();
             helper.register(
                 attribute.getId(),

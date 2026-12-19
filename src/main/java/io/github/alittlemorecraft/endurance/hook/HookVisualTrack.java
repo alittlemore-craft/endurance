@@ -70,7 +70,8 @@ final class HookVisualTrack {
       Level level,
       HookGeometry geometry,
       List<HookGeometry.MovingPoint> moving,
-      @Nullable Quaternionfc localRotation) {
+      @Nullable Quaternionfc localRotation,
+      float partialTick) {
     Pose pose = sample(now);
     if (moving.isEmpty()) return pose;
     // Interpolate the free tip only. The hull already has its own render clock.
@@ -78,7 +79,10 @@ final class HookVisualTrack {
     if (localRotation == null) path.set(path.size() - 1, pose.path().getLast());
     Quaternionfc rotation = pose.rotation();
     for (var contact : moving) {
-      var rendered = geometry.renderPoint(level, contact);
+      var rendered =
+          contact.part() < 0
+              ? geometry.renderPoint(level, contact)
+              : WhaleHook.render(level, contact, partialTick);
       if (rendered == null) continue;
       path.set(contact.index(), rendered.position());
       if (contact.index() == path.size() - 1 && localRotation != null) {

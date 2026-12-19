@@ -1,5 +1,6 @@
 package io.github.alittlemorecraft.endurance.hook;
 
+import io.github.alittlemorecraft.endurance.ledge.HookClimb;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
@@ -27,11 +28,19 @@ final class RopePath {
 
   boolean trace(
       HookGeometry geometry, Level level, CollisionContext context, Vec3 start, Vec3 end) {
-    bends.removeIf(bend -> !bend.valid(level) || bend.world() == null);
+    removeCovered(geometry, level);
+    if (geometry.covered(level, start) || geometry.covered(level, end)) return false;
     simplify(geometry, level, context, start, end);
     if (traceSegments(geometry, level, context, start, end) <= bends.size()) return false;
     simplify(geometry, level, context, start, end);
     return true;
+  }
+
+  private void removeCovered(HookGeometry geometry, Level level) {
+    // A rotating joint can swallow a previously exposed corner.
+    bends.removeIf(
+        bend ->
+            !bend.valid(level) || bend.world() == null || geometry.covered(level, bend.world()));
   }
 
   boolean canReachFrom(
@@ -61,6 +70,7 @@ final class RopePath {
       path.bends.add(new VisualBend(sampledPath.get(index)));
     }
     // The rendered grip and socket can clear an edge before the server eye and impact do.
+    path.removeCovered(geometry, level);
     if (moving) path.simplify(geometry, level, context, start, end);
     int segments = path.traceSegments(geometry, level, context, start, end);
     var visible = new ArrayList<Vec3>(segments + 1);
@@ -77,7 +87,7 @@ final class RopePath {
     return surface != null ? surface : outside;
   }
 
-  private record VisualBend(Vec3 world) implements HookGeometry.Attachment {
+  record VisualBend(Vec3 world) implements HookGeometry.Attachment {
     @Override
     public boolean valid(Level level) {
       return true;
@@ -111,13 +121,16 @@ final class RopePath {
       Vec3 previous = index == 0 ? start : bends.get(index - 1).world();
       Vec3 next = index + 1 == bends.size() ? end : bends.get(index + 1).world();
       Vec3 bend = bends.get(index).world();
-      if (geometry.trace(level, previous, next, context) == null
+      if (!geometry.blocked(level, previous, next, context)
           && !geometry.sweepBlocked(level, previous, bend, next, context)) {
         bends.remove(index);
         index = Math.max(0, index - 1);
       } else {
         index++;
       }
+    }
+    if (!bends.isEmpty() && geometry.canSlideOff(level, context, start, points(end))) {
+      bends.clear();
     }
   }
 
@@ -141,7 +154,7 @@ final class RopePath {
           || contains(point)) continue;
       // Prefer the edge approached by the moving segment to a shorter route on the far side.
       double score = from.distanceTo(point) + point.distanceTo(to) + point.distanceTo(impact);
-      if (score >= bestScore || geometry.trace(level, from, point, context) != null) continue;
+      if (score >= bestScore || geometry.blocked(level, from, point, context)) continue;
       best = candidate;
       bestScore = score;
     }
@@ -158,6 +171,10 @@ final class RopePath {
 
   Vec3 fromPlayer(Vec3 end) {
     return bends.isEmpty() ? end : bends.getFirst().world();
+  }
+
+  boolean movingSurfacePivot(HookGeometry.Attachment anchor) {
+    return (bends.isEmpty() ? anchor : bends.getFirst()) instanceof HookClimb.Surface;
   }
 
   Vec3 fromHead(Vec3 start) {

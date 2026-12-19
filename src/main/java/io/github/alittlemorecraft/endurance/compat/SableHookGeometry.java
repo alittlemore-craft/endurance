@@ -7,6 +7,9 @@ import dev.ryanhcode.sable.companion.math.Pose3dc;
 import dev.ryanhcode.sable.sublevel.ClientSubLevel;
 import dev.ryanhcode.sable.sublevel.SubLevel;
 import io.github.alittlemorecraft.endurance.hook.HookGeometry;
+import io.github.alittlemorecraft.endurance.ledge.LedgeFrame;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.function.Function;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.entity.player.Player;
@@ -24,6 +27,76 @@ import org.jetbrains.annotations.Nullable;
 import org.joml.Quaternionf;
 
 public final class SableHookGeometry implements HookGeometry {
+  @Override
+  public List<LedgeFrame> ledgeFrames(Level level, AABB bounds) {
+    var frames = new ArrayList<LedgeFrame>();
+    frames.add(LedgeFrame.TERRAIN);
+    for (var ship : intersecting(level, new BoundingBox3d(bounds))) {
+      frames.add(new Deck(ship));
+    }
+    return frames;
+  }
+
+  @Override
+  public @Nullable LedgeFrame deck(Level level, java.util.UUID id) {
+    var container = SubLevelContainer.getContainer(level);
+    var ship = container == null ? null : container.getSubLevel(id);
+    return ship == null || ship.isRemoved() ? null : new Deck(ship);
+  }
+
+  // The cached world bounds can trail a fast bow. Test the plot at the same pose as the hit.
+  private static List<SubLevel> intersecting(Level level, BoundingBox3d bounds) {
+    var container = SubLevelContainer.getContainer(level);
+    if (container == null) return List.of();
+    var matches = new ArrayList<SubLevel>();
+    for (var ship : container.getAllSubLevels()) {
+      if (ship.isRemoved()) continue;
+      var plot = ship.getPlot().getBoundingBox();
+      if (plot != null && new BoundingBox3d(plot).transform(tracePose(ship)).intersects(bounds))
+        matches.add(ship);
+    }
+    return matches;
+  }
+
+  private record Deck(SubLevel body) implements LedgeFrame {
+    @Override
+    public java.util.UUID ship() {
+      return body.getUniqueId();
+    }
+
+    @Override
+    public boolean valid(Level level) {
+      return !body.isRemoved() && body.getLevel() == level;
+    }
+
+    @Override
+    public Vec3 local(Vec3 point) {
+      return body.logicalPose().transformPositionInverse(point);
+    }
+
+    @Override
+    public Vec3 world(Vec3 point) {
+      return body.logicalPose().transformPosition(point);
+    }
+
+    @Override
+    public Vec3 render(Vec3 point, float partialTick) {
+      return body instanceof ClientSubLevel client
+          ? client.renderPose(partialTick).transformPosition(point)
+          : world(point);
+    }
+
+    @Override
+    public Vec3 motion(Vec3 point) {
+      return world(point).subtract(body.lastPose().transformPosition(point));
+    }
+
+    @Override
+    public @Nullable LevelChunk chunk(Level level, BlockPos pos) {
+      return chunkAt(level, body, pos);
+    }
+  }
+
   @Override
   public Vec3 toWorld(Player player, Vec3 point) {
     var ship = Sable.HELPER.getContaining(player);
@@ -46,16 +119,11 @@ public final class SableHookGeometry implements HookGeometry {
   public @Nullable Hit trace(Level level, Vec3 start, Vec3 end, CollisionContext context) {
     if (start.distanceToSqr(end) < 1.0E-10) return null;
     Hit best = rawHit(level, null, start, end, context);
-    double distance = hitDistance(start, best);
+    Vec3 motion = end.subtract(start);
     var bounds = new BoundingBox3d(new AABB(start, end).inflate(0.001));
-    for (var ship : Sable.HELPER.getAllIntersecting(level, bounds)) {
-      if (ship.isRemoved()) continue;
+    for (var ship : intersecting(level, bounds)) {
       Hit hit = rawHit(level, ship, start, end, context);
-      double candidate = hitDistance(start, hit);
-      if (candidate < distance) {
-        distance = candidate;
-        best = hit;
-      }
+      best = Hit.first(start, motion, best, hit);
     }
     return best;
   }
@@ -78,8 +146,7 @@ public final class SableHookGeometry implements HookGeometry {
         })) return true;
 
     var bounds = new BoundingBox3d(HookGeometry.sweepBounds(from, bend, to).inflate(0.001));
-    for (var ship : Sable.HELPER.getAllIntersecting(level, bounds)) {
-      if (ship.isRemoved()) continue;
+    for (var ship : intersecting(level, bounds)) {
       var pose = tracePose(ship);
       if (HookGeometry.sweepHitsBlocks(
           pose.transformPositionInverse(from),
@@ -93,11 +160,6 @@ public final class SableHookGeometry implements HookGeometry {
           })) return true;
     }
     return false;
-  }
-
-  private static double hitDistance(Vec3 start, @Nullable Hit hit) {
-    Vec3 point = hit == null ? null : hit.contact().world();
-    return point == null ? Double.POSITIVE_INFINITY : start.distanceToSqr(point);
   }
 
   private static @Nullable Hit rawHit(

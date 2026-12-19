@@ -3,6 +3,7 @@ package io.github.alittlemorecraft.endurance.movement;
 import io.github.alittlemorecraft.endurance.EnduranceMod;
 import io.github.alittlemorecraft.endurance.compat.ShipTravel;
 import io.github.alittlemorecraft.endurance.hook.Hooks;
+import io.github.alittlemorecraft.endurance.ledge.Ledges;
 import io.github.alittlemorecraft.endurance.movement.glider.GliderFlight;
 import java.util.Map;
 import java.util.WeakHashMap;
@@ -19,6 +20,7 @@ import net.minecraft.world.level.Level;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.common.NeoForge;
+import net.neoforged.neoforge.event.entity.living.LivingEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerEvent;
 import net.neoforged.neoforge.event.tick.PlayerTickEvent;
 import org.jetbrains.annotations.Nullable;
@@ -37,6 +39,22 @@ public final class SharedStamina {
   private SharedStamina() {}
 
   @SubscribeEvent
+  public static void groundJump(LivingEvent.LivingJumpEvent event) {
+    if (!(event.getEntity() instanceof ServerPlayer player)
+        || !player.onGround()
+        || !player.isAlive()
+        || player.isCreative()
+        || !StaminaConfig.isEnabled()
+        || player.getAttributeValue(StaminaReserve.JUMP_COST) == 0
+        || !Ledges.available(player)
+        || Ledges.hanging(player)
+        || player.onClimbable()
+        || player.isInLava()) return;
+    // A ground takeoff replaces that tick's sprint charge, including batched movement packets.
+    sample(player).jumped = true;
+  }
+
+  @SubscribeEvent
   public static void playerTick(PlayerTickEvent.Post event) {
     Player player = event.getEntity();
     if (player instanceof ServerPlayer server) {
@@ -52,6 +70,7 @@ public final class SharedStamina {
     Sample sample = beforeUpdate(player, reserve);
     boolean gliding = GliderFlight.update(player, reserve.hasAvailableStamina());
     if (!reserve.isEnabled()) {
+      sample.jumped = false;
       reserve.observeChanges();
       sample.warning.reset();
       applyExhaustionSpeed(player, false);
@@ -59,6 +78,7 @@ public final class SharedStamina {
       return;
     }
     var activity = activity(player, sample, gliding);
+    sample.jumped = false;
     var custom =
         activity == Activity.RUNNING
                 || activity == Activity.SUPPORTED
@@ -77,7 +97,8 @@ public final class SharedStamina {
           && (reserve.stamina() > before || reserve.stamina() >= reserve.maxStamina())) {
         sample.warning.reset();
       } else if (!reserve.isDepleted()
-          && (activity == Activity.HOOK
+          && (activity == Activity.LEDGE
+              || activity == Activity.HOOK
               || activity == Activity.HANDLE
               || activity == Activity.GLIDING)) {
         if (sample.warning.due(reserve.stamina() + reserve.extraStamina(), -change)) {
@@ -97,6 +118,8 @@ public final class SharedStamina {
     if (player.getAbilities().flying)
       return player.isCreative() ? Activity.SUPPORTED : Activity.UNSUPPORTED;
     if (player.isFallFlying()) return Activity.UNSUPPORTED;
+    if (sample.jumped && !player.onGround()) return Activity.JUMP;
+    if (Ledges.hanging(player) || Ledges.cost(player) > 0) return Activity.LEDGE;
     if (sample.zipline) return Activity.ZIPLINE;
     if (sample.handle) return Activity.HANDLE;
     if (sample.conveyor || player.isPassenger()) return Activity.SUPPORTED;
@@ -114,15 +137,26 @@ public final class SharedStamina {
   private static double delta(ServerPlayer player, Activity activity) {
     double rate =
         switch (activity) {
+          case LEDGE -> -Ledges.cost(player);
           case HOOK -> Hooks.hangingRate(player, activity.rate);
           case RUNNING -> -StaminaConfig.SPRINT.get();
+          case JUMP -> -player.getAttributeValue(StaminaReserve.JUMP_COST);
           case SWIMMING -> -StaminaConfig.SWIM.get();
           case CLIMBING -> -StaminaConfig.CLIMB.get();
           default -> activity.rate;
         };
     if (rate > 0) return adjusted(rate, player.getAttributeValue(StaminaReserve.RECOVERY) - 1);
     if (rate == 0 || player.isCreative()) return 0;
-    return -exertionCost(player, -rate, activity.efficiency);
+    double cost = exertionCost(player, -rate, activity.efficiency);
+    double multiplier =
+        switch (activity) {
+          case HOOK -> player.getAttributeValue(StaminaReserve.HOOK_COST);
+          case RUNNING, JUMP, SWIMMING, WADING ->
+              player.getAttributeValue(StaminaReserve.MOVEMENT_COST);
+          case LEDGE, CLIMBING -> player.getAttributeValue(StaminaReserve.CLIMB_COST);
+          default -> 1;
+        };
+    return -Math.min(Double.MAX_VALUE, cost * multiplier);
   }
 
   static double exertionCost(
@@ -180,7 +214,8 @@ public final class SharedStamina {
 
   public static boolean blocksGlider(ServerPlayer player) {
     Sample sample = sample(player);
-    return Hooks.loadBearing(player)
+    return Ledges.hanging(player)
+        || Hooks.loadBearing(player)
         || sample.hook
             && sample.slippingHook != null
             && Hooks.anchorIdentity(player) == sample.slippingHook
@@ -281,9 +316,11 @@ public final class SharedStamina {
     SUPPORTED(20, 0, null),
     UNSUPPORTED(0, 0, null),
     RUNNING(0, 10, StaminaReserve.RUNNING_EFFICIENCY),
+    JUMP(0, 10, null),
     SWIMMING(0, 10, StaminaReserve.SWIMMING_EFFICIENCY),
     WADING(-3, 10, null),
     CLIMBING(0, 10, null),
+    LEDGE(0, 10, null),
     HOOK(-3, 10, null),
     HANDLE(-3, 10, null),
     ZIPLINE(-0.5, 10, null),
@@ -316,6 +353,7 @@ public final class SharedStamina {
     private Level level;
     private Object body;
     private boolean climbing;
+    private boolean jumped;
     private double height;
     private boolean ascending;
     private boolean falling;

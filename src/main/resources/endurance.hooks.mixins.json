@@ -11,7 +11,9 @@
     "HookFirstPersonPoseMixin",
     "HookItemRenderMixin",
     "HookPlayerPoseMixin",
-    "HookPlayerTravelMixin"
+    "HookPlayerTravelMixin",
+    "LedgeCameraMixin",
+    "LedgeRendererMixin"
   ],
   "injectors": {
     "defaultRequire": 1

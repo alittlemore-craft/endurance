@@ -1,5 +1,7 @@
 package io.github.alittlemorecraft.endurance.hook;
 
+import io.github.alittlemorecraft.endurance.ledge.HookClimb;
+import io.github.alittlemorecraft.endurance.ledge.Ledges;
 import io.github.alittlemorecraft.endurance.movement.StaminaReserve;
 import java.util.List;
 import java.util.Map;
@@ -46,8 +48,6 @@ public final class Hooks {
   private static final int FLIGHT_STEPS = 4;
   private static final double REEL_VISUAL_MARGIN = 0.09;
   private static final int INPUT_TIMEOUT = 8;
-  private static final double LEDGE_REACH = 0.25;
-  private static final double LEDGE_LIFT = 0.22;
   private static HookGeometry geometry = new HookGeometry() {};
 
   private Hooks() {}
@@ -56,7 +56,7 @@ public final class Hooks {
     return ResourceLocation.fromNamespaceAndPath("endurance", path);
   }
 
-  static HookGeometry geometry() {
+  public static HookGeometry geometry() {
     return geometry;
   }
 
@@ -65,6 +65,7 @@ public final class Hooks {
   }
 
   public static void use(ServerPlayer player, InteractionHand hand) {
+    if (Ledges.hanging(player)) return;
     if (DEPLOYMENTS.containsKey(player)) {
       clear(player, false);
       return;
@@ -129,6 +130,11 @@ public final class Hooks {
     return anchorIdentity(player) != null;
   }
 
+  public static boolean boarding(ServerPlayer player) {
+    var deployment = DEPLOYMENTS.get(player);
+    return deployment != null && deployment.climb != null;
+  }
+
   public static @Nullable Object anchorIdentity(ServerPlayer player) {
     Deployment deployment = controlled(player);
     return deployment != null && deployment.anchored() ? deployment : null;
@@ -154,6 +160,7 @@ public final class Hooks {
     Deployment deployment = controlled(player);
     if (deployment == null
         || !deployment.anchored()
+        || deployment.climb != null
         || controls.sequence() - deployment.acknowledgedInput <= 0
         || deployment.controls != HookNetwork.Controls.IDLE
             && controls.sequence() - deployment.controls.sequence() <= 0) return;
@@ -212,7 +219,12 @@ public final class Hooks {
     if (step == null || step.path().distance(position, step.head()) > deployment.length) {
       // Keep the bends at the previous head position when a trial extends beyond the rope.
       RopePath path = deployment.rope.copy();
-      if (!path.trace(geometry, deployment.level, context, position, head)) {
+      if (!path.trace(
+          WhaleHook.routing(geometry, deployment.level, 1),
+          deployment.level,
+          context,
+          position,
+          head)) {
         clear(player, true);
         return false;
       }
@@ -255,7 +267,14 @@ public final class Hooks {
     // The anchored update still checks whether the player can move within the original limit.
     return step.impact() != null
         && canAnchor(deployment, step.impact())
-        && step.path().canReachFrom(geometry, deployment.level, context, start, step.head(), limit);
+        && step.path()
+            .canReachFrom(
+                WhaleHook.routing(geometry, deployment.level, 1),
+                deployment.level,
+                context,
+                start,
+                step.head(),
+                limit);
   }
 
   private static @Nullable HeadStep traceHead(
@@ -268,7 +287,12 @@ public final class Hooks {
     Vec3 head = impact == null ? target : impact.contact().world();
     if (head == null) return null;
     RopePath path = previous.copy();
-    return path.trace(geometry, deployment.level, context, position, head)
+    return path.trace(
+            WhaleHook.routing(geometry, deployment.level, 1),
+            deployment.level,
+            context,
+            position,
+            head)
         ? new HeadStep(head, path, impact)
         : null;
   }
@@ -297,15 +321,19 @@ public final class Hooks {
             otherDiagonal,
             otherDiagonal.reverse())) {
       Vec3 start = from.add(offset);
-      var hit = geometry.trace(level, start, to.add(offset), context);
+      Vec3 end = to.add(offset);
+      var hit =
+          HookGeometry.Hit.first(
+              start,
+              motion,
+              geometry.trace(level, start, end, context),
+              WhaleHook.clip(level, start, end));
       if (hit == null) continue;
-      Vec3 outer = hit.contact().world();
-      if (outer == null) {
+      double along = hit.along(start, motion);
+      if (along == Double.NEGATIVE_INFINITY) {
         if (offset == Vec3.ZERO) return hit;
         continue;
       }
-      Vec3 surface = outer.subtract(hit.normal().scale(HookGeometry.SURFACE_CLEARANCE));
-      double along = surface.subtract(start).dot(motion);
       if (along < earliest) {
         nearest = hit;
         earliest = along;
@@ -317,14 +345,14 @@ public final class Hooks {
   private static boolean contact(
       ServerPlayer player, Deployment deployment, HookGeometry.Hit impact) {
     BlockPos block = impact.block();
-    var state = deployment.level.getBlockState(block);
     if (!canAnchor(deployment, impact)) {
       Vec3 normal = impact.normal();
       double speed = deployment.velocity.dot(normal);
       if (speed < 0) deployment.velocity = deployment.velocity.subtract(normal.scale(speed * 1.35));
       return true;
     }
-    if (state.is(FRAGILE)
+    if (!(impact.contact() instanceof HookClimb.Surface)
+        && deployment.level.getBlockState(block).is(FRAGILE)
         && !deployment.gentleTouch
         && player.getAbilities().mayBuild
         && deployment.level.mayInteract(player, block)) {
@@ -351,13 +379,19 @@ public final class Hooks {
 
   private static boolean canAnchor(Deployment deployment, HookGeometry.Hit impact) {
     if (!impact.contact().valid(deployment.level)) return false;
+    if (impact.contact() instanceof HookClimb.Surface) return true;
     var state = deployment.level.getBlockState(impact.block());
     return !state.is(NO_ANCHOR) && ((HookItem) deployment.stack.getItem()).canAttach(state);
   }
 
   private static boolean route(
       Deployment deployment, CollisionContext context, Vec3 position, Vec3 target) {
-    return deployment.rope.trace(geometry, deployment.level, context, position, target);
+    return deployment.rope.trace(
+        WhaleHook.routing(geometry, deployment.level, 1),
+        deployment.level,
+        context,
+        position,
+        target);
   }
 
   private static boolean updateAnchor(
@@ -371,11 +405,35 @@ public final class Hooks {
       return false;
     }
     Vec3 head = deployment.anchor.world();
-    if (head == null || !route(deployment, context, position, head)) {
+    if (head == null
+        || deployment.anchor instanceof HookClimb.Surface
+            && head.distanceTo(deployment.head) > deployment.maximum) {
       clear(player, true);
       return false;
     }
     deployment.head = head;
+    // During boarding the chain is stowed. The transfer checks the carried body,
+    // so crossing the lip above the old flank anchor cannot cancel a safe step.
+    var climb = deployment.climb;
+    if (climb != null
+        && !geometry.blocked(deployment.level, position, head, context)
+        && climb.advance(player, head)) {
+      if (climb.landed()) clear(player, false);
+      else deployment.anchor.movingPoint(0);
+      return false;
+    }
+    if (!route(deployment, context, position, head)) {
+      clear(player, true);
+      return false;
+    }
+    if (climb != null) {
+      // A turn, new obstruction or exhaustion can interrupt the transfer. Keep the same hook.
+      deployment.climb = null;
+      climb.release(player);
+      deployment.length =
+          Math.clamp(
+              deployment.rope.distance(position, head), HookSwing.MIN_LENGTH, deployment.maximum);
+    }
     if (justCaught) {
       deployment.length =
           Math.clamp(
@@ -401,6 +459,23 @@ public final class Hooks {
     deployment.length = HookSwing.lengthAfterReel(deployment.length, deployment.maximum, reelStep);
 
     List<Vec3> points = deployment.rope.points(head);
+    if (reelStep < 0
+        && canSwing(player)
+        && RopePath.length(position, points) + CONSTRAINT_TOLERANCE >= deployment.length
+        && position.distanceToSqr(points.getFirst()) < 2.25) {
+      if (points.size() == 1 && deployment.anchor instanceof HookClimb.Surface surface) {
+        deployment.climb = HookClimb.start(player, surface, head);
+        if (deployment.climb != null) {
+          deployment.travelPoints = List.of();
+          hide(player, deployment);
+          return false;
+        }
+      } else if (!deployment.rope.movingSurfacePivot(deployment.anchor)
+          && Ledges.fromHook(player, points.getFirst())) {
+        clear(player, false);
+        return false;
+      }
+    }
     Vec3 correction =
         reelStep < 0
             ? windCorrection(player, deployment, position, points)
@@ -439,6 +514,7 @@ public final class Hooks {
   }
 
   private static void jump(ServerPlayer player, Deployment deployment, JumpIntent jump) {
+    Ledges.hookJump(player);
     player.setDeltaMovement(HookSwing.jump(jump.carried(), jump.view(), deployment.agilityLevel));
     player.hurtMarked = true;
     player.resetFallDistance();
@@ -452,15 +528,21 @@ public final class Hooks {
     Vec3 clipped = collideTowardPivot(player, eye, pivot, available);
     Vec3 reached = eye.add(geometry.toWorldMotion(player, clipped));
     double reachedLength = RopePath.length(reached, points);
+    if (deployment.rope.movingSurfacePivot(deployment.anchor)
+        && pivot.y > eye.y
+        && reachedLength > deployment.length + HookSwing.TAUT_DISTANCE) {
+      // A diagonal pull into the flank can be blocked even when the vertical step is clear.
+      Vec3 target = RopePath.constrain(eye, pivot, Math.max(0, available));
+      Vec3 above = new Vec3(eye.x, pivot.y, eye.z);
+      Vec3 lift = collideTowardPivot(player, eye, above, pivot.y - target.y);
+      double liftedLength = RopePath.length(eye.add(geometry.toWorldMotion(player, lift)), points);
+      if (liftedLength < reachedLength) {
+        clipped = lift;
+        reachedLength = liftedLength;
+      }
+    }
     if (reachedLength > deployment.maximum + CONSTRAINT_TOLERANCE) return null;
     if (reachedLength > deployment.length + HookSwing.TAUT_DISTANCE) {
-      Vec3 lift = ledgeMotion(player, eye, points, deployment.length, deployment.maximum);
-      if (lift != Vec3.ZERO) {
-        double liftedLength =
-            RopePath.length(eye.add(geometry.toWorldMotion(player, lift)), points);
-        deployment.length = Math.min(deployment.maximum, Math.max(liftedLength, reachedLength));
-        return Vec3.ZERO;
-      }
       // Stop winding at a blocked ledge without accumulating slack in the correction tolerance.
       if (clipped.lengthSqr() < CONSTRAINT_TOLERANCE * CONSTRAINT_TOLERANCE) {
         reachedLength = RopePath.length(eye, points);
@@ -468,38 +550,6 @@ public final class Hooks {
       deployment.length = Math.min(deployment.maximum, reachedLength);
     }
     return clipped;
-  }
-
-  static Vec3 ledgeMotion(
-      Player player, Vec3 eye, List<Vec3> points, double length, double maximum) {
-    if (!canSwing(player) || !canWind(player)) return Vec3.ZERO;
-    double distance = RopePath.length(eye, points);
-    if (distance + CONSTRAINT_TOLERANCE < length) return Vec3.ZERO;
-    Vec3 lift = liftOverLedge(player, eye, points.getFirst());
-    if (lift.y < CONSTRAINT_TOLERANCE) return Vec3.ZERO;
-    Vec3 raisedEye = eye.add(geometry.toWorldMotion(player, lift));
-    return RopePath.length(raisedEye, points) <= maximum ? lift : Vec3.ZERO;
-  }
-
-  private static Vec3 liftOverLedge(Player player, Vec3 eye, Vec3 pivot) {
-    Vec3 toward = geometry.toPlayerMotion(player, pivot.subtract(eye));
-    double distance = Math.hypot(toward.x, toward.z);
-    if (distance < 1.0E-6 || toward.y < -player.getEyeHeight()) {
-      return Vec3.ZERO;
-    }
-    Vec3 forward = new Vec3(toward.x, 0, toward.z).scale(LEDGE_REACH / distance);
-    var box = player.getBoundingBox();
-    Vec3 blocked = Entity.collideBoundingBox(player, forward, box, player.level(), List.of());
-    if (blocked.distanceToSqr(forward) < 1.0E-8) return Vec3.ZERO;
-    // A clear volume above a reachable edge lets the body follow where the eye already reaches.
-    Vec3 up = new Vec3(0, player.getEyeHeight() + 0.5, 0);
-    Vec3 clearance = Entity.collideBoundingBox(player, up, box, player.level(), List.of());
-    if (clearance.y < LEDGE_LIFT) return Vec3.ZERO;
-    Vec3 above =
-        Entity.collideBoundingBox(player, forward, box.move(clearance), player.level(), List.of());
-    if (above.distanceToSqr(forward) > 1.0E-8) return Vec3.ZERO;
-    return Entity.collideBoundingBox(
-        player, forward.add(0, LEDGE_LIFT, 0), box, player.level(), List.of());
   }
 
   static @Nullable Vec3 correction(Player player, Vec3 eye, List<Vec3> points, double length) {
@@ -515,8 +565,10 @@ public final class Hooks {
     if (eye.distanceTo(pivot) <= available + HookSwing.TAUT_DISTANCE) return Vec3.ZERO;
     Vec3 target = RopePath.constrain(eye, pivot, Math.max(0, available));
     Vec3 local = geometry.toPlayerMotion(player, target.subtract(eye));
-    return Entity.collideBoundingBox(
-        player, local, player.getBoundingBox(), player.level(), List.of());
+    Vec3 clipped =
+        Entity.collideBoundingBox(
+            player, local, player.getBoundingBox(), player.level(), List.of());
+    return WhaleHook.restrict(player, clipped);
   }
 
   static void prepareTravel(
@@ -638,21 +690,8 @@ public final class Hooks {
     Deployment deployment = DEPLOYMENTS.remove(player);
     if (deployment == null) return;
     if (player.level() == deployment.level) {
-      HookNetwork.snapshot(
-          player,
-          new HookNetwork.Snapshot(
-              player.getId(),
-              deployment.level.dimension().location(),
-              deployment.hand,
-              deployment.headItem,
-              List.of(),
-              List.of(),
-              null,
-              false,
-              0,
-              Vec3.ZERO,
-              null,
-              deployment.acknowledgedInput));
+      if (deployment.climb != null) deployment.climb.release(player);
+      else hide(player, deployment);
       if (broken) {
         deployment.level.playSound(
             null,
@@ -663,6 +702,24 @@ public final class Hooks {
             0.95F);
       }
     }
+  }
+
+  private static void hide(ServerPlayer player, Deployment deployment) {
+    HookNetwork.snapshot(
+        player,
+        new HookNetwork.Snapshot(
+            player.getId(),
+            deployment.level.dimension().location(),
+            deployment.hand,
+            deployment.headItem,
+            List.of(),
+            List.of(),
+            null,
+            false,
+            0,
+            Vec3.ZERO,
+            null,
+            deployment.acknowledgedInput));
   }
 
   @SubscribeEvent
@@ -699,6 +756,7 @@ public final class Hooks {
     private Vec3 previousEye;
     private Vec3 velocity;
     private @Nullable HookGeometry.Attachment anchor;
+    private @Nullable HookClimb climb;
     private @Nullable Quaternionf localRotation;
     private double length;
     private int inputTick = -INPUT_TIMEOUT;

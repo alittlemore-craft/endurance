@@ -18,6 +18,16 @@ java { toolchain.languageVersion = JavaLanguageVersion.of(21) }
 repositories {
   mavenCentral()
   exclusiveContent {
+    forRepository {
+      ivy {
+        url = uri("https://github.com/alittlemore-craft/sky-fauna/releases/download")
+        patternLayout { artifact("v[revision]/[artifact]-[revision].[ext]") }
+        metadataSources { artifact() }
+      }
+    }
+    filter { includeModule("io.github.alittlemorecraft", "sky_fauna-neoforge-1.21.1") }
+  }
+  exclusiveContent {
     forRepository { maven("https://api.modrinth.com/maven") }
     filter {
       includeModule("maven.modrinth", "create")
@@ -50,6 +60,8 @@ val extractProviderLibraries =
   }
 
 dependencies {
+  compileOnly("io.github.alittlemorecraft:sky_fauna-neoforge-1.21.1:0.1.0.alpha.6@jar")
+  testRuntimeOnly("io.github.alittlemorecraft:sky_fauna-neoforge-1.21.1:0.1.0.alpha.6@jar")
   optionalProviders("maven.modrinth:create:UjX6dr61")
   optionalProviders("maven.modrinth:create-aeronautics:44pLdPGg")
   optionalProviders("maven.modrinth:sable:fg9dTRz9")
@@ -77,6 +89,7 @@ val metadata =
     ("mod_version" to version.toString())
 
 tasks.processResources {
+  from("publishing/modrinth/icon.png") { rename { "logo.png" } }
   inputs.properties(metadata)
   filesMatching("META-INF/neoforge.mods.toml") { expand(metadata) }
 }
@@ -100,8 +113,11 @@ sourceSets.test {
 val movementTests =
   mapOf(
       "ropePathTest" to "hook.RopePathTest",
+      "whaleRouteTest" to "hook.WhaleRouteTest",
       "hookVisualTrackTest" to "hook.HookVisualTrackTest",
       "hookSocketProjectionTest" to "hook.HookSocketProjectionTest",
+      "ledgeTest" to "ledge.LedgeTest",
+      "ledgeShapeTest" to "ledge.LedgeShapeTest",
       "hookSwingTest" to "hook.HookSwingTest",
       "staminaReserveTest" to "movement.StaminaReserveTest",
       "gliderDescentTest" to "movement.glider.GliderDescentTest",

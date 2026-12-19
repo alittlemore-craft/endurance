@@ -3,6 +3,7 @@ package io.github.alittlemorecraft.endurance.movement;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import com.mojang.logging.LogUtils;
 import io.github.alittlemorecraft.endurance.EnduranceMod;
+import io.github.alittlemorecraft.endurance.ledge.LedgeClient;
 import java.io.DataInputStream;
 import java.io.IOException;
 import java.lang.ref.WeakReference;
@@ -30,6 +31,10 @@ public final class StaminaHud {
   private static final RingColors STAMINA = new RingColors(0xff80d444, 0xffc5ed75, 0xff517542);
   private static final RingColors EXHAUSTED = new RingColors(0xffd85f46, 0xfff89868, 0xff98533c);
   private static final RingColors EXTRA = new RingColors(0xffefbc40, 0xffffe58b, 0xff997437);
+  private static final RingColors CLIMB = new RingColors(0xff40dff5, 0xff96f7ff, 0xff32737c);
+  private static final int[] HOURGLASS = {255, 66, 36, 24, 24, 36, 66, 255};
+  private static final int[] ARROW = {24, 60, 126, 255, 24, 24, 24, 24};
+  private static final int[] CROSS = {0, 66, 36, 24, 24, 36, 66, 0};
   private static final int OUTLINE = 0xe6192621;
   private static final int EMPTY = 0xde444a3b;
   private static final double TURN = 2 * Math.PI;
@@ -57,6 +62,10 @@ public final class StaminaHud {
       return;
     }
     if (minecraft.options.hideGui || player.isSpectator()) return;
+    int x = position.center(graphics.guiWidth(), true);
+    int y = position.center(graphics.guiHeight(), false);
+    var climb = LedgeClient.indicator(player, deltaTracker.getGameTimeDeltaPartialTick(false));
+    if (climb != null) drawClimb(graphics, graphics.guiWidth() - x, y, climb);
     var reserve = StaminaReserve.get(player);
     if (!reserve.isEnabled()) {
       shownPlayer.clear();
@@ -74,8 +83,6 @@ public final class StaminaHud {
     TEMPORARY.update(reserve.extraStamina(), ticks);
     if (REGULAR.value >= capacity && TEMPORARY.trail <= 0 && !reserve.isDepleted()) return;
 
-    int x = position.center(graphics.guiWidth(), true);
-    int y = position.center(graphics.guiHeight(), false);
     int rings = Math.clamp((int) Math.ceil(capacity / 1000), 1, 3);
     double ringCapacity = Math.max(1000, capacity / rings);
     var vertices = graphics.bufferSource().getBuffer(RenderType.gui());
@@ -114,6 +121,30 @@ public final class StaminaHud {
             (TEMPORARY.trail - 1000) / 1000,
             1,
             EXTRA);
+      }
+    }
+    graphics.flush();
+  }
+
+  private static void drawClimb(GuiGraphics graphics, int x, int y, LedgeClient.Indicator climb) {
+    var vertices = graphics.bufferSource().getBuffer(RenderType.gui());
+    var transform = graphics.pose().last().pose();
+    var colors = climb.blocked() ? EXHAUSTED : climb.preparing() ? EXTRA : CLIMB;
+    drawRing(vertices, transform, x, y, 9, climb.fill(), climb.fill(), 1, colors);
+    int[] glyph = climb.blocked() ? CROSS : climb.preparing() ? HOURGLASS : ARROW;
+    for (int border = 1; border >= 0; border--) {
+      int color = border == 1 ? 0xff192621 : 0xffffffff;
+      for (int row = 0; row < glyph.length; row++) {
+        for (int col = 0; col < 8; col++) {
+          if ((glyph[row] & 1 << col) == 0) continue;
+          int left = x + col - 4 - border;
+          int top = y + row - 4 - border;
+          int size = 1 + border * 2;
+          vertices.addVertex(transform, left, top, 0).setColor(color);
+          vertices.addVertex(transform, left, top + size, 0).setColor(color);
+          vertices.addVertex(transform, left + size, top + size, 0).setColor(color);
+          vertices.addVertex(transform, left + size, top, 0).setColor(color);
+        }
       }
     }
     graphics.flush();

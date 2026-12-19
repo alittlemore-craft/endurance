@@ -2,6 +2,22 @@
 
 [Русский](CHANGELOG.ru.md)
 
+## 0.4.0
+
+- The Mods screen now shows the Endurance icon.
+- Climbers can pull up onto stair roofs and other uneven ledges with enough room to stand. Solo climbs take longer to start and slow down in the first half. Fence vaults keep their speed.
+- An amber hourglass shows preparation. A blue arrow tracks the climb for both players during a rescue.
+- Hook chains wrap around a moving whale and straighten when the path clears.
+- By default, holding Jump through takeoff or pressing it again in the air catches nearby edges, including railings and moving Sable decks. A short takeoff tap leaves the jump free. Fast impacts miss. Gliders must be folded first.
+- Catch and assist keys can be reassigned separately. Catch mode accepts a hold, a fresh press in midair, or both.
+- Hanging climbers breathe and move their feet slightly in opposite directions. The climber shifts weight between hands while traversing ledges and corners and turns to look away while keeping one hand on the edge. The grip follows the ship as it moves and turns.
+- Holding the catch key pulls up. A fresh tap of Jump leaps and Sneak lets go. First-person arms keep their proportions during the climb.
+- Fences and stone walls can be crossed from a narrow strip or a grip on their supporting block. A clear landing is required. Solo pull-ups and high crossings take longer than assisted climbs. A single low fence still allows a quick vault.
+- Grappling hooks attach to moving Sky Fauna whales without harming them. Continued reeling climbs a clear edge on land, on a deck or on a whale.
+- Hanging drains stamina. Traversing and climbing cost more. An empty-handed teammate can aim and hold Use to help. Both players see the offer above the hotbar. A fresh press and hold from the climber transfers the effort to the helper. Either player can release to stop.
+- An exhausted climber has about five seconds to take a helping hand before falling.
+- The basic ledge hint appears on the first five hangs. Helpers lean in with a natural reach while keeping their footing.
+
 ## 0.3.0
 
 - Heartroot from mineshafts and jungle temples turns Enduring Elixir II into Vitality Elixir I. Emberheart from bastions or, much more rarely, ruined Overworld portals turns Enduring Elixir III into Vitality Elixir II. One ingredient brews up to three bottles.

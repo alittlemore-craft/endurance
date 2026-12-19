@@ -1,5 +1,6 @@
 package io.github.alittlemorecraft.endurance.hook;
 
+import io.github.alittlemorecraft.endurance.ledge.LedgeFrame;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
@@ -21,6 +22,14 @@ import org.joml.Quaternionf;
 /** Coordinate and collision adapter for the terrain and independently moving bodies. */
 public interface HookGeometry {
   double SURFACE_CLEARANCE = 0.025;
+
+  default List<LedgeFrame> ledgeFrames(Level level, AABB bounds) {
+    return List.of(LedgeFrame.TERRAIN);
+  }
+
+  default @Nullable LedgeFrame deck(Level level, UUID id) {
+    return null;
+  }
 
   default Vec3 toWorld(Player player, Vec3 point) {
     return point;
@@ -80,6 +89,14 @@ public interface HookGeometry {
                   });
         },
         ignored -> null);
+  }
+
+  default boolean blocked(Level level, Vec3 from, Vec3 to, CollisionContext context) {
+    return trace(level, from, to, context) != null;
+  }
+
+  default boolean covered(Level level, Vec3 point) {
+    return false;
   }
 
   private static Hit unloaded(BlockPos block) {
@@ -177,6 +194,11 @@ public interface HookGeometry {
     }
   }
 
+  default boolean canSlideOff(
+      Level level, CollisionContext context, Vec3 start, List<Vec3> points) {
+    return false;
+  }
+
   default boolean sweepBlocked(
       Level level, Vec3 from, Vec3 bend, Vec3 to, CollisionContext context) {
     return sweepHitsBlocks(
@@ -256,7 +278,11 @@ public interface HookGeometry {
     return new Vec3(coordinates[0], coordinates[1], coordinates[2]);
   }
 
-  record MovingPoint(int index, UUID ship, Vec3 local, Vec3 motion) {}
+  record MovingPoint(int index, UUID ship, Vec3 local, Vec3 motion, int entity, int part) {
+    public MovingPoint(int index, UUID ship, Vec3 local, Vec3 motion) {
+      this(index, ship, local, motion, 0, -1);
+    }
+  }
 
   record RenderPoint(Vec3 position, Quaternionf orientation) {}
 
@@ -279,5 +305,18 @@ public interface HookGeometry {
     boolean valid(Level level);
   }
 
-  record Hit(BlockPos block, Attachment contact, Vec3 normal, List<Attachment> corners) {}
+  record Hit(BlockPos block, Attachment contact, Vec3 normal, List<Attachment> corners) {
+    public static @Nullable Hit first(
+        Vec3 start, Vec3 motion, @Nullable Hit block, @Nullable Hit body) {
+      if (block == null) return body;
+      if (body == null) return block;
+      return body.along(start, motion) < block.along(start, motion) ? body : block;
+    }
+
+    double along(Vec3 start, Vec3 motion) {
+      Vec3 outer = contact.world();
+      if (outer == null) return Double.NEGATIVE_INFINITY;
+      return outer.subtract(normal.scale(SURFACE_CLEARANCE)).subtract(start).dot(motion);
+    }
+  }
 }

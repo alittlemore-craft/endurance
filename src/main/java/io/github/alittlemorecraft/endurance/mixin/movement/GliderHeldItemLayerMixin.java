@@ -1,6 +1,7 @@
 package io.github.alittlemorecraft.endurance.mixin.movement;
 
 import com.mojang.blaze3d.vertex.PoseStack;
+import io.github.alittlemorecraft.endurance.ledge.Ledges;
 import io.github.alittlemorecraft.endurance.movement.glider.GliderFlight;
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.entity.layers.ItemInHandLayer;
@@ -26,6 +27,7 @@ abstract class GliderHeldItemLayerMixin {
       MultiBufferSource buffers,
       int light,
       CallbackInfo callback) {
-    if (entity instanceof Player player && GliderFlight.isOpen(player)) callback.cancel();
+    if (entity instanceof Player player && (GliderFlight.isOpen(player) || Ledges.hanging(player)))
+      callback.cancel();
   }
 }

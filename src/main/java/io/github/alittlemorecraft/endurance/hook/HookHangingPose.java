@@ -1,5 +1,7 @@
 package io.github.alittlemorecraft.endurance.hook;
 
+import io.github.alittlemorecraft.endurance.ledge.LedgeAnimation;
+import io.github.alittlemorecraft.endurance.ledge.LedgePlayerPose;
 import io.github.alittlemorecraft.endurance.movement.glider.GliderFlight;
 import java.util.Map;
 import java.util.WeakHashMap;
@@ -21,7 +23,12 @@ public final class HookHangingPose {
   private HookHangingPose() {}
 
   /** World-space reach and blend weight for native and optional animation providers. */
-  public record ArmPose(HumanoidArm arm, Vec3 reach, float weight) {}
+  public record ArmPose(
+      HumanoidArm arm, Vec3 reach, float weight, @Nullable LedgeAnimation ledge, Vec3 modelScale) {
+    public ArmPose(HumanoidArm arm, Vec3 reach, float weight) {
+      this(arm, reach, weight, null, Vec3.ZERO);
+    }
+  }
 
   public static @Nullable ArmPose sample(AbstractClientPlayer player, float partialTick) {
     State state = STATES.get(player);
@@ -105,6 +112,12 @@ public final class HookHangingPose {
   }
 
   public static Runnable thirdPerson(
+      AbstractClientPlayer player, PlayerModel<?> model, float partialTick, ArmPose pose) {
+    if (pose.ledge() != null) return LedgePlayerPose.apply(model, pose.ledge(), pose.modelScale());
+    return applyArm(player, model, partialTick, pose);
+  }
+
+  private static Runnable applyArm(
       AbstractClientPlayer player, PlayerModel<?> model, float partialTick, ArmPose pose) {
     boolean right = pose.arm() == HumanoidArm.RIGHT;
     ModelPart arm = right ? model.rightArm : model.leftArm;

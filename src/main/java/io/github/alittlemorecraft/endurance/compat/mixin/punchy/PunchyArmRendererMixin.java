@@ -4,6 +4,7 @@ import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
 import com.llamalad7.mixinextras.sugar.Local;
 import com.mojang.blaze3d.vertex.PoseStack;
 import io.github.alittlemorecraft.endurance.hook.HookClient;
+import io.github.alittlemorecraft.endurance.ledge.LedgeClient;
 import io.github.alittlemorecraft.endurance.movement.glider.GliderFlight;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.client.renderer.ItemInHandRenderer;
@@ -30,7 +31,10 @@ public abstract class PunchyArmRendererMixin {
       int light,
       CallbackInfo callback) {
     // Punchy draws before RenderHandEvent, where Endurance draws the canopy and both hands.
-    if (player != null && GliderFlight.isOpen(player)) callback.cancel();
+    if (player != null
+        && (GliderFlight.isOpen(player)
+            || LedgeClient.pose(player, partialTick) != null
+            || LedgeClient.helping(player, partialTick) != null)) callback.cancel();
   }
 
   @ModifyExpressionValue(

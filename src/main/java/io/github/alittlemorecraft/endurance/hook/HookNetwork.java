@@ -23,7 +23,7 @@ final class HookNetwork {
 
   @SubscribeEvent
   public static void register(RegisterPayloadHandlersEvent event) {
-    var registrar = event.registrar("5");
+    var registrar = event.registrar("6");
     registrar.playToServer(
         Controls.TYPE,
         Controls.CODEC,
@@ -100,6 +100,8 @@ final class HookNetwork {
         buffer.writeUUID(point.ship());
         buffer.writeVec3(point.local());
         buffer.writeVec3(point.motion());
+        buffer.writeVarInt(point.part() + 1);
+        if (point.part() >= 0) buffer.writeVarInt(point.entity());
       }
       buffer.writeNullable(
           snapshot.localRotation, (buf, rotation) -> buf.writeQuaternion(rotation));
@@ -132,9 +134,15 @@ final class HookNetwork {
         int index = buffer.readVarInt();
         if (index <= previous || index >= size)
           throw new DecoderException("Invalid moving contact index");
-        moving.add(
-            new HookGeometry.MovingPoint(
-                index, buffer.readUUID(), buffer.readVec3(), buffer.readVec3()));
+        var id = buffer.readUUID();
+        Vec3 local = buffer.readVec3();
+        Vec3 motion = buffer.readVec3();
+        // Zero denotes a ship. Any bend, as well as the tip, can follow a whale part.
+        int encodedPart = buffer.readVarInt();
+        if (encodedPart < 0) throw new DecoderException("Invalid moving hook part");
+        int part = encodedPart - 1;
+        int entity = part < 0 ? 0 : buffer.readVarInt();
+        moving.add(new HookGeometry.MovingPoint(index, id, local, motion, entity, part));
         previous = index;
       }
       Quaternionf rotation = buffer.readNullable(buf -> buf.readQuaternion());

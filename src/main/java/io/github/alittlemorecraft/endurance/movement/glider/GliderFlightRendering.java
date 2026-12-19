@@ -3,6 +3,9 @@ package io.github.alittlemorecraft.endurance.movement.glider;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.math.Axis;
 import io.github.alittlemorecraft.endurance.EnduranceMod;
+import io.github.alittlemorecraft.endurance.ledge.LedgeAnimation;
+import io.github.alittlemorecraft.endurance.ledge.LedgeClient;
+import io.github.alittlemorecraft.endurance.ledge.LedgePlayerPose;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.model.PlayerModel;
 import net.minecraft.client.model.geom.ModelPart;
@@ -22,6 +25,7 @@ import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.player.PlayerModelPart;
 import net.minecraft.world.item.ItemDisplayContext;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.phys.Vec3;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
@@ -134,12 +138,22 @@ public final class GliderFlightRendering
   public static void firstPerson(RenderHandEvent event) {
     var game = Minecraft.getInstance();
     var player = game.player;
-    if (player == null || !GliderFlight.isOpen(player)) return;
+    if (player == null) return;
+    var ledge = LedgeAnimation.sample(player, event.getPartialTick());
+    if (ledge == null && !GliderFlight.isOpen(player)) return;
     event.setCanceled(true);
     if (event.getHand() != InteractionHand.MAIN_HAND || player.isInvisible()) return;
     var pose = event.getPoseStack();
     var skin = player.getSkin();
     var arms = skin.model() == PlayerSkin.Model.SLIM ? Arms.SLIM : Arms.WIDE;
+    if (ledge != null) {
+      int light =
+          LedgeClient.gripLight(
+              player, event.getPackedLight(), game.gameRenderer.getMainCamera().getPosition());
+      drawContact(event, player, arms, 1, ledge, light);
+      drawContact(event, player, arms, -1, ledge, light);
+      return;
+    }
     float height = 0.42F + 0.022F * sway(player.tickCount + event.getPartialTick());
 
     pose.pushPose();
@@ -159,11 +173,63 @@ public final class GliderFlightRendering
     }
   }
 
+  private static void drawContact(
+      RenderHandEvent event,
+      AbstractClientPlayer player,
+      Arms arms,
+      int side,
+      LedgeAnimation ledge,
+      int light) {
+    var camera = Minecraft.getInstance().gameRenderer.getMainCamera();
+    var contact = side > 0 ? ledge.right() : ledge.left();
+    Vec3 eye = camera.getPosition();
+    var target =
+        contact
+            .subtract(eye)
+            .yRot(camera.getYRot() * Mth.DEG_TO_RAD)
+            .multiply(-1, 1, -1)
+            .xRot(-camera.getXRot() * Mth.DEG_TO_RAD);
+    // A reeled-in hook can still point steeply up when the hands reach the lip.
+    if (ledge.hooking() && camera.getXRot() < 0) {
+      target =
+          new Vec3(
+              side * (.32 + .08 * ledge.tuck()),
+              Mth.clamp(target.y, -.29, .24),
+              Math.min(-.46, target.z));
+    }
+    if (target.z >= -.025) return;
+    var arm =
+        ledge.helper()
+            ? LedgePlayerPose.offer(target, side)
+            : LedgePlayerPose.climb(target, side, ledge.tuck());
+    drawArm(
+        event,
+        player,
+        arms,
+        side,
+        arm.shoulder(),
+        arm.reach(),
+        ledge.helper() ? LedgePlayerPose.OFFER_SCALE : LedgePlayerPose.CLIMB_SCALE,
+        light);
+  }
+
   private static void drawArm(
       RenderHandEvent event, AbstractClientPlayer player, Arms arms, int side, float height) {
     // Start the sleeve beyond the edge of the forward view and keep the palm on the bar.
     var forearm = new Vector3f(side * 0.65F, height - 0.36F, HAND_DEPTH + 0.055F);
     var reach = new Vector3f(side * HAND_SPREAD, height, HAND_DEPTH).sub(forearm);
+    drawArm(event, player, arms, side, forearm, reach, .82F, event.getPackedLight());
+  }
+
+  private static void drawArm(
+      RenderHandEvent event,
+      AbstractClientPlayer player,
+      Arms arms,
+      int side,
+      Vector3f forearm,
+      Vector3f reach,
+      float width,
+      int light) {
     float length = reach.length();
     reach.div(length);
     var pose = event.getPoseStack();
@@ -171,8 +237,8 @@ public final class GliderFlightRendering
     try {
       pose.translate(forearm.x, forearm.y, forearm.z);
       pose.mulPose(new Quaternionf().rotationTo(0, 1, 0, reach.x, reach.y, reach.z));
-      pose.scale(0.82F, length / (11F / 16F), 0.82F);
-      drawSkin(pose, event.getMultiBufferSource(), event.getPackedLight(), player, arms, side);
+      pose.scale(width, length / (11F / 16F), width);
+      drawSkin(pose, event.getMultiBufferSource(), light, player, arms, side);
     } finally {
       pose.popPose();
     }

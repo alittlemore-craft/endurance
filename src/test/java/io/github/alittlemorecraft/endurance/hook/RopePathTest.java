@@ -18,6 +18,7 @@ public final class RopePathTest {
     floatingBlocksKeepTheOverheadRouteAsTheHeadDrops(0.6);
     straighteningMustClearTheOtherBlock();
     movingContactUpdatesItsWorldPoint();
+    newObstructionCoversAnExistingContact();
     renderedGripClearsTheMovingEdgeBeforeTheEye();
     fullReachKeepsTangentialMomentum();
   }
@@ -162,6 +163,26 @@ public final class RopePathTest {
     require(bent.get(1).equals(path.fromPlayer(tip)), "The bend stays on the moving edge");
   }
 
+  private static void newObstructionCoversAnExistingContact() {
+    var path = new RopePath();
+    var lower = new AABB(2, -4, -2, 5, 0, 2);
+    var first = new TestGeometry(lower);
+    var eye = new Vec3(0, -.5, 0);
+    var head = new Vec3(7, -.5, 0);
+    require(path.trace(first, null, null, eye, head), "The exposed edge takes the chain");
+    var pivot = path.fromPlayer(head);
+    var higher = new TestGeometry(lower, new AABB(1.8, -.7, -2, 2.6, .4, 2));
+    require(higher.covered(null, pivot), "The joint moved over the bend");
+    require(path.trace(higher, null, null, eye, head), "Keep the anchor as the bend is replaced");
+    Vec3 previous = eye;
+    for (var point : path.points(head)) {
+      require(!higher.covered(null, point), "A buried contact must release");
+      require(
+          higher.trace(null, previous, point, null) == null, "The new edge blocks every shortcut");
+      previous = point;
+    }
+  }
+
   private static void fullReachKeepsTangentialMomentum() {
     Vec3 target = new Vec3(4, -3, 0);
     Vec3 corrected = RopePath.constrain(target, Vec3.ZERO, 4);
@@ -174,12 +195,18 @@ public final class RopePathTest {
     if (!condition) throw new AssertionError(message);
   }
 
-  private static final class TestGeometry implements HookGeometry {
+  static final class TestGeometry implements HookGeometry {
     private final List<AABB> boxes;
     private Vec3 offset = Vec3.ZERO;
 
     TestGeometry(AABB... boxes) {
       this.boxes = List.of(boxes);
+    }
+
+    @Override
+    public boolean covered(Level level, Vec3 point) {
+      for (var box : boxes) if (box.contains(point.subtract(offset))) return true;
+      return false;
     }
 
     @Override

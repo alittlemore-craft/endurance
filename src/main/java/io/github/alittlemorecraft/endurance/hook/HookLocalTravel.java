@@ -22,7 +22,6 @@ public final class HookLocalTravel {
   private static double lastTravelLength = Double.NaN;
   private static int snapshotTick;
   private static int sequence;
-  private static boolean winding;
   private static boolean steering;
 
   private HookLocalTravel() {}
@@ -38,7 +37,6 @@ public final class HookLocalTravel {
     ropeDuringTravel = null;
     lastTravelLength = Double.NaN;
     PENDING.clear();
-    winding = false;
     steering = false;
   }
 
@@ -76,7 +74,6 @@ public final class HookLocalTravel {
     double step =
         HookSwing.reelStep(
             wind && Hooks.canWind(player), payOut, hook.reelSpeed(held, player.level()));
-    winding = step < 0;
     if (PENDING.size() == MAX_PENDING_INPUTS) PENDING.removeFirst();
     PENDING.addLast(new ReelInput(input, step));
   }
@@ -100,21 +97,6 @@ public final class HookLocalTravel {
             : Math.clamp(
                 length - lastTravelLength, -ropeDuringTravel.windingSpeed(), HookItem.REEL_OUT);
     lastTravelLength = length;
-    if (winding) {
-      Vec3 lift =
-          Hooks.ledgeMotion(
-              player,
-              Hooks.eye(player),
-              ropeDuringTravel.points(),
-              length,
-              ropeDuringTravel.maximum());
-      if (lift != Vec3.ZERO) {
-        // Predict the ledge lift as travel so sustained winding does not need teleport packets.
-        player.setDeltaMovement(lift);
-        ropeDuringTravel = null;
-        return;
-      }
-    }
     Hooks.prepareTravel(
         player,
         ropeDuringTravel.points(),
@@ -164,7 +146,6 @@ public final class HookLocalTravel {
     return new Travel(
         points,
         length,
-        maximum,
         hook.reelSpeed(held, player.level()),
         pivotMotion,
         !steering && Grip.of(held) == Grip.STABILIZING);
@@ -173,10 +154,5 @@ public final class HookLocalTravel {
   private record ReelInput(int sequence, double step) {}
 
   private record Travel(
-      List<Vec3> points,
-      double length,
-      double maximum,
-      double windingSpeed,
-      Vec3 pivotMotion,
-      boolean stabilize) {}
+      List<Vec3> points, double length, double windingSpeed, Vec3 pivotMotion, boolean stabilize) {}
 }

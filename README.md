@@ -1,8 +1,8 @@
 # A Little More: Endurance
 
-Adds new ways to climb, descend, and cross terrain, with a shared stamina system.
+Endurance adds grappling hooks, gliders, ledge climbing and a shared stamina reserve.
 
-![Three paragliders, five grappling hooks, stamina mixtures and elixirs, and a hook handle on a display wall.](docs/media/endurance-items.png)
+![Three paragliders, five grappling hooks, stamina mixtures and elixirs, and a hook handle on a display wall.](media/endurance-items.png)
 
 ## Features
 
@@ -15,7 +15,7 @@ Adds new ways to climb, descend, and cross terrain, with a shared stamina system
 - ⛓️ **Five hook materials.** Copper, iron, gold, diamond, and netherite give
   the hook different reach and durability. A diamond hook keeps its
   enchantments when upgraded to netherite.
-- **Replaceable grips.** Fit a soft handle to spend 20% less stamina while hanging,
+- 🧤 **Replaceable grips.** Fit a soft handle to spend 20% less stamina while hanging,
   or a stabilizing handle to steady your aim when you stop steering. At a smithing
   table, leave the template empty and place the hook and replacement in the other
   two slots. The old grip is lost.
@@ -31,44 +31,42 @@ Adds new ways to climb, descend, and cross terrain, with a shared stamina system
   remain while hanging or gliding.
 - 🧪 **Stamina elixirs.** Energizing Elixirs restore stamina. Enduring Elixirs
   give you extra stamina for a short time. You can make both over a campfire.
-- ⚙️ **Optional integrations.** Recover stamina on **Create** chain conveyors
-  and hook onto moving blocks with **Sable**. Add **Create Aeronautics**
-  alongside both to use stamina when hanging from handles or riding ropes.
-  Hooks, loose parts, chains and thrown heads use flat sprites. Install
-  **Held Models** on the client to enable 3D hooks, parts and folded gliders.
-  Each hook setting also controls its chain and thrown head. Open gliders
-  keep their flight model in either mode.
-
-[Glider descent chart](docs/media/glider-descent.svg)
+- 🧗 **Ledges.** Hold Jump through takeoff or press it again in the air to
+  catch an edge. Move along it, hold Jump to climb, tap Jump to leap away,
+  or sneak to drop. You can vault a fence even from a narrow strip of
+  ground. A vault needs a clear landing.
+- 🤝 **Helping hand.** With empty hands and solid footing, aim at a hanging
+  teammate and hold Use. The climber presses and holds Use after the offer.
+  Keep holding together for a faster lift that costs only the helper stamina.
+  An exhausted climber has about five seconds to accept help.
+- ⏳ **Climb indicator.** The right ring fills in amber during preparation
+  and in blue during the climb. Both players see it during a rescue.
 
 ## Play
 
-**Minecraft 1.21.1 · NeoForge 21.1.248 · Java 21.** Install the mod on both the
-client and server for multiplayer. Find the gear in the
-**A Little More: Endurance** Creative tab.
+**Minecraft 1.21.1 · NeoForge 21.1.248 · Java 21.** Install the same version on the client and server.
+Equipment is in the **A Little More: Endurance** Creative tab.
 
-[Player guide](https://alittlemore-craft.github.io/docs/en/mods/endurance/) · [Gallery](https://alittlemore-craft.github.io/docs/en/mods/endurance/gallery/) · [Stamina settings](https://alittlemore-craft.github.io/docs/en/mods/endurance/configuration/) · [Integrations](https://alittlemore-craft.github.io/docs/en/mods/endurance/integrations/)
+**Controls → Key Binds → A Little More: Endurance** assigns **Catch Ledge**
+and **Help Climb** separately. Hold the catch key to pull up. Jump still
+leaps away. Each player holds their own help key. Reset restores Jump and Use.
+In **Ledge controls**, select **Hold**, **Press in midair** or **Both** (default).
 
-## Equipment add-ons
+[Player guide](https://alittlemore-craft.github.io/docs/en/mods/endurance/) · [Руководство](https://alittlemore-craft.github.io/docs/ru/mods/endurance/) · [Gallery](https://alittlemore-craft.github.io/docs/en/mods/endurance/gallery/) · [Stamina settings](https://alittlemore-craft.github.io/docs/en/mods/endurance/configuration/) · [Integrations](https://alittlemore-craft.github.io/docs/en/mods/endurance/integrations/) · [Changelog](CHANGELOG.md)
 
-Register a [HookItem](src/test/java/testhook/SlateHooks.java) or
-[GliderItem](src/test/java/testwing/SkyWings.java) through your own item register
-on both sides. The examples build separately with
-`./gradlew testhookJar testwingJar` into `build/test-addons/`.
+## Integrations
 
-- Give the hook its own head item, repair predicate, reach and enchantability.
-  The head model renders in the `none` display context during a throw. The server
-  calls `canAttach` on eligible blocks before spending durability. Keep the filter
-  free of side effects. Use the [hook tag, recipe and model predicate](src/test/addons/testhook)
-  to integrate enchantments, assembly and the deployed grip.
-  In model overrides, `endurance:grip` is 0 for standard handles, 0.5 for
-  soft handles and 1 for stabilizing handles. For a custom deployed model,
-  center the grip at (8, 4, 8) and the chain socket at (8, 9.2, 8).
-- Supply a [standalone open canopy model](src/test/addons/testwing) with the
-  bar centered at (8, 5, 8). Positive `verticalSpeed` means lift. Use the same
-  deterministic response on both sides. Endurance handles steep descent,
-  emergency openings, player tracking and stamina. If you register your own
-  client item extension, supply the arm pose in that extension.
+| Mod | Install on | What it adds | How to use it |
+| --- | --- | --- | --- |
+| Create 6.0.10 | Both | Chain conveyors allow stamina recovery | Ride a conveyor to rest. |
+| Sable 2.0.6 | Both | Hooks and grips follow moving ships | Hook a block or catch the deck edge and pull up. |
+| [Sky Fauna](https://github.com/alittlemore-craft/sky-fauna#play) 0.1.0.alpha.6 | Both | Chains wrap around flying whales without harming or steering them | Hook the flank, swing and reel in at a clear edge to board. Bends count toward the chain limit. |
+| Create Aeronautics 1.3.2 + Create and Sable | Both | Handles and ropes use stamina | Check the reserve before hanging from a handle or riding a rope. |
+| This Rocks! | Both | Active geysers provide lift | Fly a Woven or Reinforced Glider through the updraft. |
+| Carry On | Both | Carrying cargo occupies the hands | Set cargo down before grabbing a ledge or helping a climber. Helpers can crouch. |
+| Punchy | Client | Arm poses during grappling and climbing | Throw a hook or grab an edge. |
+| [Held Models](https://github.com/alittlemore-craft/held-models#play) | Client | 3D hooks, parts and folded gliders | Install Modefite and Puzzle. Each hook setting also controls its chain and thrown head. |
+| Aeroscapes Reimagine | Modpack | Race, nutrition and talents affect stamina. Ground jumps cost five stamina before discounts. | Learn Firm Grip for hanging, Light Step for movement or Climber for ledges, ladders and rescues. |
 
 ## Credits
 

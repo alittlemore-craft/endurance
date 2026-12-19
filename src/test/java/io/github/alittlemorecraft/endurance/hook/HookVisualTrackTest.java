@@ -2,6 +2,7 @@ package io.github.alittlemorecraft.endurance.hook;
 
 import java.util.List;
 import java.util.UUID;
+import net.minecraft.core.BlockPos;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.Vec3;
 import org.joml.Quaternionf;
@@ -15,6 +16,58 @@ public final class HookVisualTrackTest {
     packetBurstKeepsTheRenderedPoseContinuous();
     rangeTurnRotatesAlongAnArc();
     attachedHeadAndCornerFollowTheHullBetweenPackets();
+    whaleTipDoesNotUseTheMovingShipTransform();
+    firstSurfaceWinsEvenWithDifferentContactNormals();
+  }
+
+  private static void whaleTipDoesNotUseTheMovingShipTransform() {
+    var bend = new Vec3(4, 1, 2);
+    var tip = new Vec3(8, 1, 3);
+    var ship = new HookGeometry.MovingPoint(0, UUID.randomUUID(), bend, Vec3.ZERO);
+    var whale = new HookGeometry.MovingPoint(1, UUID.randomUUID(), Vec3.ZERO, Vec3.ZERO, 103, 7);
+    var geometry =
+        new HookGeometry() {
+          @Override
+          public RenderPoint renderPoint(Level level, MovingPoint point) {
+            require(point.equals(ship), "Only a ship attachment belongs to the ship renderer");
+            return new RenderPoint(bend.add(1, 0, 0), new Quaternionf());
+          }
+        };
+    var track = HookVisualTrack.start(List.of(bend, tip), Vec3.ZERO, 0);
+    var pose = track.sample(0, null, geometry, List.of(ship, whale), new Quaternionf(), .3f);
+    require(pose.path().getFirst().equals(bend.add(1, 0, 0)), "Ship bend still moves");
+    require(pose.path().getLast().equals(tip), "Missing whale keeps the server contact");
+  }
+
+  private static void firstSurfaceWinsEvenWithDifferentContactNormals() {
+    var origin = new Vec3(-1, 2, 0);
+    var motion = new Vec3(.45, 0, 0);
+    var block = contact(origin.add(.21, 0, 0), new Vec3(-1, 0, 0));
+    var whale = contact(origin.add(.20, 0, 0), new Vec3(-.28, .96, 0));
+    var wall = contact(origin.add(.19, 0, 0), new Vec3(-1, 0, 0));
+    require(
+        HookGeometry.Hit.first(origin, motion, block, whale) == whale,
+        "A glancing hit stops the hook before the block behind it");
+    require(
+        HookGeometry.Hit.first(origin, motion, wall, whale) == wall,
+        "The nearer wall protects the whale");
+    require(
+        HookGeometry.Hit.first(origin, motion, block, null) == block,
+        "Ordinary block hit without Sky Fauna");
+  }
+
+  private static HookGeometry.Hit contact(Vec3 surface, Vec3 normal) {
+    var attachment =
+        new HookGeometry.Attachment() {
+          public Vec3 world() {
+            return surface.add(normal.scale(HookGeometry.SURFACE_CLEARANCE));
+          }
+
+          public boolean valid(Level level) {
+            return true;
+          }
+        };
+    return new HookGeometry.Hit(BlockPos.containing(surface), attachment, normal, List.of());
   }
 
   private static void topologyChangeKeepsTheHeadContinuous() {
@@ -88,7 +141,7 @@ public final class HookVisualTrackTest {
                 new Quaternionf().rotationZ((float) Math.PI / 2));
           }
         };
-    var pose = track.sample(75_000_000, null, moving, contacts, new Quaternionf());
+    var pose = track.sample(75_000_000, null, moving, contacts, new Quaternionf(), .5f);
     require(pose.path().getFirst().equals(terrain), "Terrain stays fixed");
     require(
         pose.path().get(1).distanceTo(new Vec3(.5, 6, 0)) < 1.0E-5,

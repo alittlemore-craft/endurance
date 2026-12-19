@@ -340,7 +340,8 @@ public final class HookClient {
               level,
               Hooks.geometry(),
               frame.snapshot.moving(),
-              frame.snapshot.localRotation());
+              frame.snapshot.localRotation(),
+              partial);
       Vec3 head = pose.path().getLast();
       Vec3 direction = pose.heading();
       Vec3 eye = Hooks.geometry().toRenderWorld(player, player.getEyePosition(partial));
@@ -356,7 +357,7 @@ public final class HookClient {
       Vec3 socket = head.subtract(neck);
       var route =
           RopePath.visualRoute(
-              Hooks.geometry(),
+              WhaleHook.routing(Hooks.geometry(), level, partial),
               level,
               CollisionContext.of(player),
               eye,
