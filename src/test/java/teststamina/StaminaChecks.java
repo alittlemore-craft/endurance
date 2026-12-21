@@ -78,6 +78,8 @@ public final class StaminaChecks {
     String mode = System.getProperty("endurance.check");
     try {
       switch (mode) {
+        case "rope" -> RopeChecks.verify(level, false);
+        case "rope-return" -> RopeChecks.verify(level, true);
         case "enabled" -> {
           GliderChecks.verify(level);
           grants(level, true);

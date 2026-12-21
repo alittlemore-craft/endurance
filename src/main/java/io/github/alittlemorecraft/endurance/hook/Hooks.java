@@ -40,7 +40,12 @@ public final class Hooks {
       TagKey.create(Registries.BLOCK, id("no_hook_anchor"));
   static final double CONSTRAINT_TOLERANCE = 0.13;
   private static final Set<RelativeMovement> POSITION_CORRECTION =
-      Set.of(RelativeMovement.X, RelativeMovement.Y, RelativeMovement.Z);
+      Set.of(
+          RelativeMovement.X,
+          RelativeMovement.Y,
+          RelativeMovement.Z,
+          RelativeMovement.X_ROT,
+          RelativeMovement.Y_ROT);
   private static final double HEAD_GRAVITY = 0.035;
   // The rendered prongs reach about 0.13 blocks from the flight axis.
   private static final double HEAD_RADIUS = 0.13;
@@ -65,7 +70,8 @@ public final class Hooks {
   }
 
   public static void use(ServerPlayer player, InteractionHand hand) {
-    if (Ledges.hanging(player)) return;
+    if (Ledges.hanging(player) || io.github.alittlemorecraft.endurance.rope.Ropes.gripping(player))
+      return;
     if (DEPLOYMENTS.containsKey(player)) {
       clear(player, false);
       return;
@@ -161,9 +167,7 @@ public final class Hooks {
     if (deployment == null
         || !deployment.anchored()
         || deployment.climb != null
-        || controls.sequence() - deployment.acknowledgedInput <= 0
-        || deployment.controls != HookNetwork.Controls.IDLE
-            && controls.sequence() - deployment.controls.sequence() <= 0) return;
+        || !deployment.reel.offer(controls)) return;
     if (controls.jump()
         && deployment.jump == null
         && !deployment.travelPoints.isEmpty()
@@ -174,7 +178,6 @@ public final class Hooks {
       deployment.jump = new JumpIntent(player.getLookAngle(), carried);
     }
     deployment.steering = controls.steering();
-    deployment.controls = controls;
     deployment.inputTick = player.tickCount;
   }
 
@@ -194,7 +197,15 @@ public final class Hooks {
       Vec3 start = deployment.previousEye;
       for (int step = 0; step < FLIGHT_STEPS && !deployment.anchored(); step++) {
         Vec3 endpoint = deployment.previousEye.lerp(position, (step + 1.0) / FLIGHT_STEPS);
-        if (!updateHead(player, deployment, start, endpoint, context)) return;
+        if (!updateHead(player, deployment, start, endpoint, context)) {
+          if (DEPLOYMENTS.get(player) != deployment) return;
+          // A free head can lose a bend between substeps. Reuse its last safe position.
+          deployment.velocity = Vec3.ZERO;
+          route(deployment, context, position, deployment.head);
+          if (!recover(player, deployment, context, position)) return;
+          break;
+        }
+        deployment.blocked = false;
         start = endpoint;
       }
     }
@@ -224,26 +235,17 @@ public final class Hooks {
           deployment.level,
           context,
           position,
-          head)) {
-        clear(player, true);
-        return false;
-      }
+          head)) return false;
       Vec3 pivot = path.fromHead(position);
       double available = deployment.length - path.distance(position, pivot);
-      if (available < -CONSTRAINT_TOLERANCE) {
-        clear(player, true);
-        return false;
-      }
+      if (available < -CONSTRAINT_TOLERANCE) return false;
       double radius = Math.max(0, available);
       Vec3 constrained = RopePath.constrain(ballistic, pivot, radius);
       step = traceHead(deployment, path, context, position, constrained);
       if (!canCompleteConstrainedStep(deployment, start, position, context, step)) {
         Vec3 inward = RopePath.constrain(head, pivot, radius);
         step = traceHead(deployment, path, context, position, inward);
-        if (!canCompleteConstrainedStep(deployment, start, position, context, step)) {
-          clear(player, true);
-          return false;
-        }
+        if (!canCompleteConstrainedStep(deployment, start, position, context, step)) return false;
       }
       Vec3 lastBend = step.path().fromHead(position);
       deployment.velocity =
@@ -406,8 +408,8 @@ public final class Hooks {
     }
     Vec3 head = deployment.anchor.world();
     if (head == null
-        || deployment.anchor instanceof HookClimb.Surface
-            && head.distanceTo(deployment.head) > deployment.maximum) {
+        || (head.distanceTo(deployment.head) > deployment.maximum
+            && head.distanceTo(position) > deployment.maximum + CONSTRAINT_TOLERANCE)) {
       clear(player, true);
       return false;
     }
@@ -422,10 +424,7 @@ public final class Hooks {
       else deployment.anchor.movingPoint(0);
       return false;
     }
-    if (!route(deployment, context, position, head)) {
-      clear(player, true);
-      return false;
-    }
+    boolean routed = route(deployment, context, position, head);
     if (climb != null) {
       // A turn, new obstruction or exhaustion can interrupt the transfer. Keep the same hook.
       deployment.climb = null;
@@ -440,13 +439,10 @@ public final class Hooks {
               deployment.rope.distance(position, head), HookSwing.MIN_LENGTH, deployment.maximum);
     }
     if (player.tickCount - deployment.inputTick > INPUT_TIMEOUT) {
-      deployment.controls = HookNetwork.Controls.IDLE;
+      deployment.reel.expire();
       deployment.jump = null;
       deployment.steering = false;
     }
-    var controls = deployment.controls;
-    deployment.controls = HookNetwork.Controls.IDLE;
-    if (controls != HookNetwork.Controls.IDLE) deployment.acknowledgedInput = controls.sequence();
     var jump = deployment.jump;
     deployment.jump = null;
     if (jump != null) {
@@ -454,12 +450,19 @@ public final class Hooks {
       return false;
     }
 
-    double reelStep =
-        HookSwing.reelStep(controls.in() && canWind(player), controls.out(), deployment.reelSpeed);
-    deployment.length = HookSwing.lengthAfterReel(deployment.length, deployment.maximum, reelStep);
+    // Reforges adjust payout and charge hunger here for each individual travel step.
+    deployment.reel.beginTick();
+    boolean winding = false;
+    boolean allowed = routed && canWind(player);
+    HookNetwork.Controls input;
+    while ((input = deployment.reel.poll()) != null) {
+      double step = HookSwing.reelStep(input.in() && allowed, input.out(), deployment.reelSpeed);
+      deployment.length = HookSwing.lengthAfterReel(deployment.length, deployment.maximum, step);
+      winding = step < 0;
+    }
 
     List<Vec3> points = deployment.rope.points(head);
-    if (reelStep < 0
+    if (winding
         && canSwing(player)
         && RopePath.length(position, points) + CONSTRAINT_TOLERANCE >= deployment.length
         && position.distanceToSqr(points.getFirst()) < 2.25) {
@@ -476,22 +479,95 @@ public final class Hooks {
         return false;
       }
     }
+    if (!routed) return recover(player, deployment, context, position);
     Vec3 correction =
-        reelStep < 0
+        winding
             ? windCorrection(player, deployment, position, points)
             : correction(player, position, points, deployment.length);
     if (correction == null) {
-      clear(player, true);
-      return false;
+      return recover(player, deployment, context, position);
     }
+    deployment.blocked = false;
     // The local travel step already enforces the normal constraint before sending its position.
     // An exceptional correction, such as a late catch or moving ship, must retain swing velocity.
+    correctPosition(player, correction);
+    if (loadBearing(player, points, deployment.length)) {
+      player.resetFallDistance();
+      player.connection.aboveGroundTickCount = 0;
+    }
+    return true;
+  }
+
+  private static void correctPosition(ServerPlayer player, Vec3 correction) {
     if (correction.lengthSqr() >= CONSTRAINT_TOLERANCE * CONSTRAINT_TOLERANCE) {
       Vec3 target = player.position().add(correction);
       player.connection.teleport(
           target.x, target.y, target.z, player.getYRot(), player.getXRot(), POSITION_CORRECTION);
     }
-    if (loadBearing(player, points, deployment.length)) {
+  }
+
+  private record Recovery(Vec3 motion, RopePath path, Vec3 eye, boolean routed, double distance) {
+    boolean beyond(Deployment deployment) {
+      return eye.distanceTo(deployment.head) > deployment.maximum + CONSTRAINT_TOLERANCE;
+    }
+
+    boolean betterThan(Recovery other, Deployment deployment) {
+      if (beyond(deployment) != other.beyond(deployment)) return !beyond(deployment);
+      if (routed != other.routed) return routed;
+      return distance < other.distance;
+    }
+  }
+
+  private static Recovery attempt(
+      ServerPlayer player,
+      Deployment deployment,
+      CollisionContext context,
+      Vec3 position,
+      Vec3 motion) {
+    var eye = position.add(geometry.toWorldMotion(player, motion));
+    var path = deployment.rope.copy();
+    boolean routed =
+        path.trace(
+            WhaleHook.routing(geometry, deployment.level, 1),
+            deployment.level,
+            context,
+            eye,
+            deployment.head);
+    return new Recovery(motion, path, eye, routed, path.distance(eye, deployment.head));
+  }
+
+  private static boolean recover(
+      ServerPlayer player, Deployment deployment, CollisionContext context, Vec3 position) {
+    Vec3 pivot = deployment.rope.fromPlayer(deployment.head);
+    double remaining = deployment.length - deployment.rope.distance(pivot, deployment.head);
+    Vec3 pull = collideTowardPivot(player, position, pivot, remaining);
+    Recovery best = attempt(player, deployment, context, position, pull);
+    if (!best.routed() || best.distance() > deployment.length + HookSwing.TAUT_DISTANCE) {
+      // Walking back across a rim can use more chain than the body can recover by pulling
+      // towards the new pivot. Undo that step only where the whole player can still fit.
+      Vec3 back = collideTowardPivot(player, position, deployment.previousEye, 0);
+      Recovery previous = attempt(player, deployment, context, position, back);
+      if (previous.betterThan(best, deployment)) best = previous;
+    }
+    // Even a perfectly straight chain must span the endpoints. A provisional detour
+    // cannot prove the limit was exceeded when a whale turns or a bend changes sides.
+    boolean beyond = best.beyond(deployment);
+    if (beyond && deployment.blocked) {
+      clear(player, true);
+      return false;
+    }
+    deployment.blocked = beyond;
+    deployment.rope = best.path();
+    // Never pay out to an incomplete route. A real bend or a body blocked against a wall
+    // can require more chain than was reeled out, even though the tier still has room.
+    if (best.routed() && best.distance() > deployment.length) {
+      deployment.length = Math.min(deployment.maximum, best.distance());
+    }
+    if (best.routed() || best.distance() < deployment.rope.distance(position, deployment.head)) {
+      correctPosition(player, best.motion());
+    }
+    if (deployment.anchored()
+        && loadBearing(player, deployment.rope.points(deployment.head), deployment.length)) {
       player.resetFallDistance();
       player.connection.aboveGroundTickCount = 0;
     }
@@ -683,7 +759,7 @@ public final class Hooks {
             deployment.length,
             deployment.velocity,
             supportReach,
-            deployment.acknowledgedInput));
+            deployment.reel.acknowledged()));
   }
 
   private static void clear(ServerPlayer player, boolean broken) {
@@ -719,7 +795,7 @@ public final class Hooks {
             0,
             Vec3.ZERO,
             null,
-            deployment.acknowledgedInput));
+            deployment.reel.acknowledged()));
   }
 
   @SubscribeEvent
@@ -760,10 +836,10 @@ public final class Hooks {
     private @Nullable Quaternionf localRotation;
     private double length;
     private int inputTick = -INPUT_TIMEOUT;
-    private int acknowledgedInput;
+    private final HookReel reel = new HookReel();
+    private boolean blocked;
     private boolean steering;
     private Vec3 pivotMotion = Vec3.ZERO;
-    private HookNetwork.Controls controls = HookNetwork.Controls.IDLE;
     private @Nullable JumpIntent jump;
 
     private Deployment(

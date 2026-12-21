@@ -68,7 +68,7 @@ public class GliderItem extends Item {
             .withStyle(ChatFormatting.GRAY));
     lines.add(
         Component.translatable(
-                "endurance.glider.hint.descend", Component.keybind("key.endurance.reel_out"))
+                "endurance.glider.hint.descend", Component.keybind("key.endurance.glider_descent"))
             .withStyle(ChatFormatting.GRAY));
     lines.add(
         Component.translatable(

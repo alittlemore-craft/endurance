@@ -31,6 +31,13 @@ ordering = "NONE"
 side = "BOTH"
 
 [[dependencies.${mod_id}]]
+modId = "ponder"
+type = "required"
+versionRange = "[1.0.82+mc1.21.1,)"
+ordering = "AFTER"
+side = "CLIENT"
+
+[[dependencies.${mod_id}]]
 modId = "create"
 type = "optional"
 versionRange = "[6.0.10]"

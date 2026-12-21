@@ -2,6 +2,7 @@ package io.github.alittlemorecraft.endurance.hook.mixin;
 
 import io.github.alittlemorecraft.endurance.hook.Hooks;
 import io.github.alittlemorecraft.endurance.ledge.Ledges;
+import io.github.alittlemorecraft.endurance.rope.Ropes;
 import net.minecraft.network.protocol.game.ServerboundMovePlayerPacket;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.network.ServerGamePacketListenerImpl;
@@ -26,7 +27,7 @@ abstract class HookServerConnectionMixin {
               target =
                   "Lnet/minecraft/server/network/ServerGamePacketListenerImpl;updateAwaitingTeleport()Z"))
   private ServerboundMovePlayerPacket endurance$ledgeView(ServerboundMovePlayerPacket packet) {
-    if (!Ledges.hanging(player)) return packet;
+    if (!Ledges.hanging(player) && !Ropes.suspended(player)) return packet;
     return new ServerboundMovePlayerPacket.Rot(
         packet.getYRot(player.getYRot()), packet.getXRot(player.getXRot()), false);
   }
@@ -55,5 +56,6 @@ abstract class HookServerConnectionMixin {
   private void endurance$tickHook(CallbackInfo ci) {
     Hooks.tick(player);
     Ledges.tick(player);
+    Ropes.travel(player);
   }
 }

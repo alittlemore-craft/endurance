@@ -2,6 +2,7 @@ package io.github.alittlemorecraft.endurance.hook;
 
 import io.github.alittlemorecraft.endurance.ledge.HookClimb;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.Objects;
 import net.minecraft.world.level.Level;
@@ -9,12 +10,12 @@ import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.phys.shapes.CollisionContext;
 import org.jetbrains.annotations.Nullable;
 
-final class RopePath {
+public final class RopePath {
   static final int MAX_BENDS = 16;
   private static final double MIN_SEGMENT_SQUARED = 0.0025;
   private final List<HookGeometry.Attachment> bends;
 
-  RopePath() {
+  public RopePath() {
     bends = new ArrayList<>();
   }
 
@@ -26,14 +27,41 @@ final class RopePath {
     return new RopePath(bends);
   }
 
-  boolean trace(
+  public boolean trace(
       HookGeometry geometry, Level level, CollisionContext context, Vec3 start, Vec3 end) {
     removeCovered(geometry, level);
     if (geometry.covered(level, start) || geometry.covered(level, end)) return false;
     simplify(geometry, level, context, start, end);
-    if (traceSegments(geometry, level, context, start, end) <= bends.size()) return false;
+    var previous = List.copyOf(bends);
+    if (traceSegments(geometry, level, context, start, end) <= bends.size()) {
+      // A nearer, hidden edge can exhaust the forward search on a stepped canopy or a fin.
+      // Keep the existing wrap and approach the obstruction from the other exposed side.
+      bends.clear();
+      bends.addAll(previous.reversed());
+      if (traceSegments(geometry, level, context, end, start) <= bends.size()) {
+        bends.clear();
+        bends.addAll(previous);
+        return false;
+      }
+      Collections.reverse(bends);
+      if (!clearSegments(geometry, level, context, start, end)) {
+        bends.clear();
+        bends.addAll(previous);
+        return false;
+      }
+    }
     simplify(geometry, level, context, start, end);
     return true;
+  }
+
+  private boolean clearSegments(
+      HookGeometry geometry, Level level, CollisionContext context, Vec3 from, Vec3 end) {
+    for (var bend : bends) {
+      Vec3 point = bend.world();
+      if (point == null || geometry.blocked(level, from, point, context)) return false;
+      from = point;
+    }
+    return !geometry.blocked(level, from, end, context);
   }
 
   private void removeCovered(HookGeometry geometry, Level level) {
@@ -154,7 +182,9 @@ final class RopePath {
           || contains(point)) continue;
       // Prefer the edge approached by the moving segment to a shorter route on the far side.
       double score = from.distanceTo(point) + point.distanceTo(to) + point.distanceTo(impact);
-      if (score >= bestScore || geometry.blocked(level, from, point, context)) continue;
+      if (score >= bestScore
+          || geometry.covered(level, point)
+          || geometry.blocked(level, from, point, context)) continue;
       best = candidate;
       bestScore = score;
     }
@@ -177,7 +207,7 @@ final class RopePath {
     return (bends.isEmpty() ? anchor : bends.getFirst()) instanceof HookClimb.Surface;
   }
 
-  Vec3 fromHead(Vec3 start) {
+  public Vec3 fromHead(Vec3 start) {
     return bends.isEmpty() ? start : bends.getLast().world();
   }
 
@@ -199,7 +229,7 @@ final class RopePath {
     return points;
   }
 
-  double distance(Vec3 start, Vec3 end) {
+  public double distance(Vec3 start, Vec3 end) {
     double distance = 0;
     for (var bend : bends) {
       Vec3 point = Objects.requireNonNull(bend.world());

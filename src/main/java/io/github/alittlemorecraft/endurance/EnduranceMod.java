@@ -5,6 +5,7 @@ import io.github.alittlemorecraft.endurance.hook.HookItems;
 import io.github.alittlemorecraft.endurance.hook.Hooks;
 import io.github.alittlemorecraft.endurance.movement.StaminaConfig;
 import io.github.alittlemorecraft.endurance.movement.glider.GliderTiers;
+import io.github.alittlemorecraft.endurance.rope.RopeItems;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.network.chat.Component;
@@ -24,6 +25,7 @@ public final class EnduranceMod {
 
   public EnduranceMod(IEventBus modBus, ModContainer container) {
     HookItems.register(modBus);
+    RopeItems.register(modBus);
     GliderTiers.register(modBus);
     var tabs = DeferredRegister.create(Registries.CREATIVE_MODE_TAB, MOD_ID);
     tabs.register(

@@ -12,7 +12,6 @@ import net.neoforged.neoforge.network.PacketDistributor;
 import org.jetbrains.annotations.Nullable;
 
 public final class HookLocalTravel {
-  private static final int MAX_PENDING_INPUTS = 12;
   private static final int MAX_PREDICTION_TICKS = 3;
   private static final int SNAPSHOT_TIMEOUT = 20;
   private static final Deque<ReelInput> PENDING = new ArrayDeque<>();
@@ -74,7 +73,7 @@ public final class HookLocalTravel {
     double step =
         HookSwing.reelStep(
             wind && Hooks.canWind(player), payOut, hook.reelSpeed(held, player.level()));
-    if (PENDING.size() == MAX_PENDING_INPUTS) PENDING.removeFirst();
+    if (PENDING.size() == HookReel.WINDOW) PENDING.removeFirst();
     PENDING.addLast(new ReelInput(input, step));
   }
 

@@ -25,6 +25,29 @@ record LedgePath(AABB block, Direction out, Vec3 feet) {
         && (vault || rise >= reach - .5 || rising && rise >= reach * .5);
   }
 
+  static boolean canCatch(
+      List<AABB> shapes,
+      Vec3 start,
+      double half,
+      double top,
+      double reach,
+      boolean rising,
+      boolean vault,
+      boolean fromHook) {
+    if (!reachable(top - start.y, reach, rising, vault)) return false;
+    if (fromHook || vault) return true;
+    // Measure the step from the ground under the approach, even halfway through a jump.
+    for (var floor : shapes) {
+      if (floor.maxY <= start.y + EPS
+          && top - floor.maxY <= 1 + EPS
+          && start.x + half > floor.minX + EPS
+          && start.x - half < floor.maxX - EPS
+          && start.z + half > floor.minZ + EPS
+          && start.z - half < floor.maxZ - EPS) return false;
+    }
+    return true;
+  }
+
   static Vec3 vector(Direction direction) {
     return Vec3.atLowerCornerOf(direction.getNormal());
   }

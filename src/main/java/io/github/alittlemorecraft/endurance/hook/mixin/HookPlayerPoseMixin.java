@@ -5,8 +5,10 @@ import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.mojang.blaze3d.vertex.PoseStack;
 import io.github.alittlemorecraft.endurance.compat.EmfHookPose;
 import io.github.alittlemorecraft.endurance.compat.EmfHookSupport;
+import io.github.alittlemorecraft.endurance.hook.HookClient;
 import io.github.alittlemorecraft.endurance.hook.HookHangingPose;
 import io.github.alittlemorecraft.endurance.ledge.LedgeAnimation;
+import io.github.alittlemorecraft.endurance.rope.Ropes;
 import net.minecraft.client.model.EntityModel;
 import net.minecraft.client.model.PlayerModel;
 import net.minecraft.client.player.AbstractClientPlayer;
@@ -56,11 +58,25 @@ public abstract class HookPlayerPoseMixin<T extends LivingEntity> {
                 1,
                 endurance$ledge,
                 new Vec3(matrices.last().pose().getScale(new org.joml.Vector3f())));
+    if (Ropes.gripping(player)) {
+      var arm = player.getMainArm().getOpposite();
+      var reach =
+          new Vec3(arm == HumanoidArm.LEFT ? .17 : -.17, .31, .52)
+              .normalize()
+              .yRot((float) -Math.toRadians(player.yBodyRot));
+      pose = new HookHangingPose.ArmPose(arm, reach, 1);
+    }
     if (pose != null) {
       endurance$restoreArm =
           EmfHookSupport.isSupported()
               ? EmfHookPose.thirdPerson(player, playerModel, partialTick, pose)
               : HookHangingPose.thirdPerson(player, playerModel, partialTick, pose);
+      if (Ropes.gripping(player)) {
+        HookClient.capturePalm(
+            player.getId(),
+            pose.arm() == HumanoidArm.LEFT ? playerModel.leftArm : playerModel.rightArm,
+            matrices);
+      }
     }
   }
 
@@ -82,7 +98,9 @@ public abstract class HookPlayerPoseMixin<T extends LivingEntity> {
         entity instanceof AbstractClientPlayer player
             ? LedgeAnimation.sample(player, partialTick)
             : null;
-    if (endurance$ledge != null) entity.yBodyRot = entity.yBodyRotO = endurance$ledge.yaw();
+    boolean gripping = entity instanceof AbstractClientPlayer player && Ropes.gripping(player);
+    if (gripping) entity.yBodyRot = entity.yBodyRotO = entity.getViewYRot(partialTick);
+    else if (endurance$ledge != null) entity.yBodyRot = entity.yBodyRotO = endurance$ledge.yaw();
     endurance$restoreArm = null;
     try {
       original.call(entity, yaw, partialTick, matrices, buffers, light);
@@ -90,7 +108,7 @@ public abstract class HookPlayerPoseMixin<T extends LivingEntity> {
       try {
         if (endurance$restoreArm != null) endurance$restoreArm.run();
       } finally {
-        if (endurance$ledge != null) {
+        if (endurance$ledge != null || gripping) {
           entity.yBodyRot = body;
           entity.yBodyRotO = oldBody;
         }

@@ -1,6 +1,7 @@
 package io.github.alittlemorecraft.endurance.ledge;
 
 import io.github.alittlemorecraft.endurance.hook.Hooks;
+import io.github.alittlemorecraft.endurance.rope.Ropes;
 import java.util.Map;
 import java.util.WeakHashMap;
 import net.minecraft.client.Minecraft;
@@ -33,7 +34,7 @@ public final class LedgeClient {
   private static Vec3 lean = Vec3.ZERO;
   private static final GripControls.Reach REACH = new GripControls.Reach();
   private static LedgeNetwork.Input last = LedgeNetwork.Input.IDLE;
-  private static boolean held, blockUse, showRepress, jumping;
+  private static boolean held, blockUse, showRepress, jumping, ropeJump;
   private static int target, accepted, sequence;
 
   private LedgeClient() {}
@@ -366,7 +367,7 @@ public final class LedgeClient {
       REACH.sample(GripControls.Mode.BOTH, false, false, false);
       last = LedgeNetwork.Input.IDLE;
       target = accepted = 0;
-      held = blockUse = jumping = false;
+      held = blockUse = jumping = ropeJump = false;
     }
     if (state != null && local != null && (player == local || state.helper() == local.getId()))
       local.displayClientMessage(Component.empty(), true);
@@ -410,10 +411,15 @@ public final class LedgeClient {
     boolean use = active && assist.isDown() && !blockUse;
     boolean sneak = active && options.keyShift.isDown();
     var state = state(player);
+    boolean separate = !grip.getKey().equals(options.keyJump.getKey());
+    // A shared key must not catch the wall on the same press that left the rope.
+    ropeJump = !separate && grip.isDown() && (ropeJump || Ropes.suspended(player));
     boolean jump =
         REACH.sample(
-            LedgeBindings.mode(), active && grip.isDown(), player.onGround(), state != null);
-    boolean separate = !grip.getKey().equals(options.keyJump.getKey());
+            LedgeBindings.mode(),
+            active && grip.isDown() && !ropeJump,
+            player.onGround(),
+            state != null);
     boolean leap = separate && active && state != null && options.keyJump.isDown() && !jumping;
     jumping = options.keyJump.isDown();
     int side = 0;

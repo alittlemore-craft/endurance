@@ -21,6 +21,92 @@ public final class RopePathTest {
     newObstructionCoversAnExistingContact();
     renderedGripClearsTheMovingEdgeBeforeTheEye();
     fullReachKeepsTangentialMomentum();
+    backOverCanopyAfterCastingDown();
+    obstructedTraceDoesNotPublishPartialBends();
+    approachObscuredEdgeFromTheHead();
+  }
+
+  private static void approachObscuredEdgeFromTheHead() {
+    var blocks = new TestGeometry(new AABB(1, -1, -1, 2, .2, 1));
+    var obscured =
+        new HookGeometry() {
+          @Override
+          public Hit trace(Level level, Vec3 from, Vec3 to, CollisionContext context) {
+            var hit = blocks.trace(level, from, to, context);
+            if (hit == null || hit.contact().world().x > 1.01) return hit;
+            return new Hit(hit.block(), hit.contact(), hit.normal(), List.of());
+          }
+
+          @Override
+          public boolean sweepBlocked(
+              Level level, Vec3 from, Vec3 bend, Vec3 to, CollisionContext context) {
+            return blocks.sweepBlocked(level, from, bend, to, context);
+          }
+        };
+    var eye = Vec3.ZERO;
+    var head = new Vec3(4, 0, 0);
+    var path = new RopePath();
+    require(
+        path.trace(obscured, null, null, eye, head), "Lost a route visible from the other side");
+    var points = path.points(head);
+    require(
+        points.size() == 3 && points.getFirst().x < 1 && points.get(1).x > 2,
+        "Retain both edges in order from the player's side");
+    Vec3 from = eye;
+    for (Vec3 point : points) {
+      require(!blocks.blocked(null, from, point, null), "Recovered route cuts through a block");
+      from = point;
+    }
+  }
+
+  private static void backOverCanopyAfterCastingDown() {
+    var canopy =
+        new TestGeometry(
+            new AABB(-1, 0, -1, 0, 1, 1),
+            new AABB(-2, 0, -1, -1, 1, 1),
+            new AABB(-3, 0, -1, -2, 1, 1),
+            new AABB(-4, 0, -1, -3, 1, 1));
+    for (boolean falling : new boolean[] {false, true}) {
+      var path = new RopePath();
+      for (int tick = 0; tick <= 40; ++tick) {
+        double retreat = Math.min(tick, 40 - tick) * .19;
+        var eye = new Vec3(.15 - retreat, 2.62, .5);
+        var head = new Vec3(.5, -4 - (falling ? tick * .1 : 0), .5);
+        require(path.trace(canopy, null, null, eye, head), "Lost the head under a leaf canopy");
+        var points = path.points(head);
+        if (tick == 20) {
+          require(points.size() == 2, "Expected one bend on the outer rim");
+          require(points.getFirst().x > 0 && points.getFirst().y > 1, "Cut the leaf corner");
+        }
+        Vec3 from = eye;
+        for (var point : points) {
+          require(
+              !canopy.covered(null, point) && !canopy.blocked(null, from, point, null),
+              "Chain entered leaves");
+          from = point;
+        }
+        if (tick == 40) require(points.size() == 1, "Canopy kept an obsolete bend");
+      }
+    }
+  }
+
+  private static void obstructedTraceDoesNotPublishPartialBends() {
+    var blocks = new TestGeometry(new AABB(1, -1, -1, 2, .2, 1), new AABB(4, -1, -1, 5, .2, 1));
+    var partial =
+        new HookGeometry() {
+          @Override
+          public Hit trace(Level level, Vec3 from, Vec3 to, CollisionContext context) {
+            var hit = blocks.trace(level, from, to, context);
+            if (hit == null || hit.contact().world().x < 3) return hit;
+            return new Hit(hit.block(), hit.contact(), hit.normal(), List.of());
+          }
+        };
+    var eye = Vec3.ZERO;
+    var head = new Vec3(6, 0, 0);
+    var path = new RopePath();
+    require(!path.trace(partial, null, null, eye, head), "An unknown contact has no visible edge");
+    require(path.points(head).equals(List.of(head)), "A failed attempt retained provisional bends");
+    require(path.trace(blocks, null, null, eye, head), "Cannot recover the same head");
   }
 
   private static void plateauKeepsBothEdgesUntilPathOpens() {

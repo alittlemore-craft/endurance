@@ -6,6 +6,7 @@ import io.github.alittlemorecraft.endurance.hook.HookGeometry;
 import io.github.alittlemorecraft.endurance.hook.Hooks;
 import io.github.alittlemorecraft.endurance.movement.StaminaReserve;
 import io.github.alittlemorecraft.endurance.movement.glider.GliderFlight;
+import io.github.alittlemorecraft.endurance.rope.Ropes;
 import java.util.Map;
 import java.util.Set;
 import java.util.WeakHashMap;
@@ -159,9 +160,14 @@ public final class Ledges {
   }
 
   public static boolean available(ServerPlayer player) {
+    return !player.getAbilities().flying && availableForRope(player);
+  }
+
+  public static boolean availableForRope(ServerPlayer player) {
     return player.isAlive()
+        && !Ropes.gripping(player)
         && !player.isSpectator()
-        && !player.getAbilities().flying
+        && (!player.getAbilities().flying || player.isCreative())
         && !player.isFallFlying()
         && !player.isPassenger()
         && !player.isInWaterOrBubble()

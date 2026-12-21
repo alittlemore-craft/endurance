@@ -28,12 +28,47 @@ import org.joml.Vector4f;
 public final class HookFirstPersonPose {
   private HookFirstPersonPose() {}
 
+  private static AbstractClientPlayer owner;
+  private static float extension, last;
+  private static boolean extending;
+  private static InteractionHand active;
+
+  static void reset() {
+    owner = null;
+  }
+
+  private static float reach(AbstractClientPlayer player, InteractionHand hand, float partial) {
+    float now = player.tickCount + partial;
+    if (owner != player || now < last || now - last > 8) {
+      active = null;
+      extending = false;
+      owner = player;
+      extension = 0;
+      last = now;
+    }
+    boolean firing = HookClient.deployed(player, player.getItemInHand(hand));
+    if (firing && active != hand) {
+      active = hand;
+      extension = 0;
+      last = now;
+    }
+    if (hand != active) return 0;
+    if (firing != extending) {
+      extending = firing;
+      last = now;
+    }
+    extension = Mth.clamp(extension + (firing ? 1 : -1) * Math.max(0, now - last) / 5, 0, 1);
+    last = now;
+    return extension * extension * (3 - 2 * extension);
+  }
+
   public static boolean usesNativeHand(AbstractClientPlayer player, InteractionHand hand) {
-    ItemStack stack = player.getItemInHand(hand);
-    if (!(stack.getItem() instanceof HookItem)) return false;
-    if (HookClient.deployed(player, stack)) return true;
-    var hanging = HookHangingPose.sample(player, 0);
-    return hanging != null && hanging.arm() == arm(player, hand);
+    var held = player.getItemInHand(hand);
+    if (!(held.getItem() instanceof HookItem)) return false;
+
+    var timer = Minecraft.getInstance().getTimer();
+    return reach(player, hand, timer.getGameTimeDeltaPartialTick(false)) > 0
+        || HookClient.deployed(player, held);
   }
 
   private static HumanoidArm arm(AbstractClientPlayer player, InteractionHand hand) {
@@ -50,27 +85,37 @@ public final class HookFirstPersonPose {
       PoseStack matrices,
       MultiBufferSource buffers,
       int light) {
-    if (!(stack.getItem() instanceof HookItem) || player.getItemInHand(hand) != stack) return;
+    if (!(stack.getItem() instanceof HookItem)) return;
     var hanging = HookHangingPose.sample(player, partialTick);
     HumanoidArm arm = arm(player, hand);
-    if (hanging == null || hanging.arm() != arm) return;
+    if (hanging != null && hanging.arm() != arm) hanging = null;
 
     Minecraft game = Minecraft.getInstance();
     boolean right = arm == HumanoidArm.RIGHT;
     int side = right ? 1 : -1;
-    Vector3f reach = lift(matrices, hanging, side);
-    if (player.isInvisible()) return;
+    float weight = reach(player, hand, partialTick);
+    lift(matrices, hanging, side, weight);
     Vector3f grip = grip(itemTransform(player, stack, right));
+    if (player.isInvisible()) {
+      tilt(matrices, grip, weight, side);
+      return;
+    }
     var renderer = (PlayerRenderer) game.getEntityRenderDispatcher().getRenderer(player);
     var model = renderer.getModel();
     var skin = player.getSkin();
     float palmCenter = (skin.model() == PlayerSkin.Model.SLIM ? -0.5F : -1) * side;
-    var forearm = new Vector3f(-side * 0.36F + reach.x * 0.21F, 0.86F, -0.42F);
+    var forearm =
+        new Vector3f(
+            -side * Mth.lerp(weight, .72f, .53f),
+            Mth.lerp(weight, .54f, .56f),
+            Mth.lerp(weight, -.65f, -.98f));
 
     matrices.pushPose();
     matrices.translate(grip.x, grip.y, grip.z);
     matrices.mulPose(new Quaternionf().rotationTo(new Vector3f(0, 1, 0), forearm.normalize()));
-    matrices.translate(-palmCenter / 16, -9.65F / 16, 0.75F / 16);
+    float scale = .76f;
+    matrices.scale(scale, Mth.lerp(weight, .87f, 1.04f), scale);
+    matrices.translate(-palmCenter / 16, -8.23F / 16, 0);
     try {
       draw(
           armPart(model, right ? "right_arm" : "left_arm", right ? model.rightArm : model.leftArm),
@@ -93,7 +138,7 @@ public final class HookFirstPersonPose {
     } finally {
       matrices.popPose();
     }
-    tilt(matrices, grip, hanging.weight());
+    tilt(matrices, grip, weight, side);
   }
 
   public interface HandRenderer {
@@ -104,17 +149,24 @@ public final class HookFirstPersonPose {
 
   record Motion(float equip, float swing, float lift) {}
 
-  static Motion motion(
-      LocalPlayer player,
-      InteractionHand hand,
-      float partial,
-      @Nullable HookHangingPose.ArmPose hanging) {
+  // Vanilla rotates by sin(pi * sqrt(swing)). Keep the cast below 8 degrees in both passes.
+  public static float castSwing(float swing) {
+    float pulse = Mth.sin(swing * Mth.PI);
+    return 0.001F * pulse * pulse;
+  }
+
+  // itemUsed resets the hand height even though the same grip stays in the palm.
+  public static float gripEquip(float equip) {
+    return equip * 0.06F;
+  }
+
+  static Motion motion(LocalPlayer player, InteractionHand hand, float partial) {
     var renderer = (HandRenderer) Minecraft.getInstance().gameRenderer.itemInHandRenderer;
     var active = player.swingingArm == null ? InteractionHand.MAIN_HAND : player.swingingArm;
     return new Motion(
-        renderer.endurance$equip(hand, partial),
-        active == hand ? player.getAttackAnim(partial) : 0,
-        hanging == null ? 0 : hanging.weight());
+        gripEquip(renderer.endurance$equip(hand, partial)),
+        active == hand ? castSwing(player.getAttackAnim(partial)) : 0,
+        reach(player, hand, partial));
   }
 
   // The world pass draws the chain before the hand pass can capture this frame's motion.
@@ -138,26 +190,26 @@ public final class HookFirstPersonPose {
     var renderer = (HandRenderer) Minecraft.getInstance().gameRenderer.itemInHandRenderer;
     renderer.endurance$applyHandPose(pose, arm(player, hand), motion.equip(), motion.swing());
     var model = itemTransform(player, player.getItemInHand(hand), right);
-    if (hanging != null) {
-      lift(pose, hanging, side);
-      tilt(pose, grip(model), hanging.weight());
-    }
+    lift(pose, hanging, side, motion.lift());
+    tilt(pose, grip(model), motion.lift(), side);
     Vector4f point = model.last().pose().transform(new Vector4f(socket).sub(0.5F, 0.5F, 0.5F, 0));
     return pose.last().pose().transform(point);
   }
 
-  private static Vector3f lift(PoseStack matrices, HookHangingPose.ArmPose hanging, int side) {
-    Minecraft game = Minecraft.getInstance();
-    float weight = hanging.weight();
-    var cameraRotation = new Quaternionf(game.gameRenderer.getMainCamera().rotation()).conjugate();
-    Vector3f reach = hanging.reach().toVector3f().rotate(cameraRotation);
+  private static void lift(
+      PoseStack matrices, @Nullable HookHangingPose.ArmPose hanging, int side, float weight) {
+    Vector3f reach = new Vector3f();
+    if (hanging != null) {
+      var camera = Minecraft.getInstance().gameRenderer.getMainCamera();
+      reach
+          .set(hanging.reach().toVector3f())
+          .rotate(new Quaternionf(camera.rotation()).conjugate());
+    }
+    float hangingWeight = hanging == null ? 0 : hanging.weight();
     matrices.translate(
-        (-side * 0.21F + reach.x * 0.12F) * weight,
-        (0.55F + reach.y * 0.14F) * weight,
-        -0.07F * weight);
-    float scale = 1 - 0.14F * weight;
-    matrices.scale(scale, scale, scale);
-    return reach;
+        side * Mth.lerp(weight, -.063F, -.214F + reach.x * side * .095F * hangingWeight),
+        Mth.lerp(weight, -.099F, .262F + reach.y * .145F * hangingWeight),
+        Mth.lerp(weight, -.012F, -.133F));
   }
 
   private static PoseStack itemTransform(
@@ -176,24 +228,31 @@ public final class HookFirstPersonPose {
   }
 
   private static Vector3f grip(PoseStack itemPose) {
-    // Center of the wooden handle, 4 model pixels above the base plane.
-    return itemPose.last().pose().transformPosition(0, -0.25F, 0, new Vector3f());
+    // Center the shaft in the fist, below the winding mechanism.
+    return itemPose.last().pose().transformPosition(0, (3.84F - 8) / 16, 0, new Vector3f());
   }
 
-  private static void tilt(PoseStack matrices, Vector3f grip, float weight) {
+  private static void tilt(PoseStack matrices, Vector3f grip, float weight, int side) {
     // Turn the shaft across the palm while keeping its contact point fixed.
-    var tilt = new Quaternionf().rotationX((float) Math.toRadians(-43 * weight));
+    float roll = Mth.lerp(weight, -41f, 10f);
+    float pitch = Mth.lerp(weight, -6f, 6f);
+    float yaw = Mth.lerp(weight, 9f, 42f);
+    var tilt =
+        new Quaternionf()
+            .rotationZ(side * roll * Mth.DEG_TO_RAD)
+            .rotateX(pitch * Mth.DEG_TO_RAD)
+            .rotateY(side * yaw * Mth.DEG_TO_RAD);
     matrices.rotateAround(tilt, grip.x, grip.y, grip.z);
   }
 
-  private static ModelPart armPart(PlayerModel<?> model, String name, ModelPart fallback) {
+  static ModelPart armPart(PlayerModel<?> model, String name, ModelPart fallback) {
     if (EmfHookSupport.isSupported()) {
       return EmfHookPose.firstPersonPart(model, name, fallback);
     }
     return fallback;
   }
 
-  private static void draw(
+  static void draw(
       ModelPart part,
       PoseStack matrices,
       MultiBufferSource buffers,

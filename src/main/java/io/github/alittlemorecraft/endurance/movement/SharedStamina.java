@@ -5,6 +5,7 @@ import io.github.alittlemorecraft.endurance.compat.ShipTravel;
 import io.github.alittlemorecraft.endurance.hook.Hooks;
 import io.github.alittlemorecraft.endurance.ledge.Ledges;
 import io.github.alittlemorecraft.endurance.movement.glider.GliderFlight;
+import io.github.alittlemorecraft.endurance.rope.Ropes;
 import java.util.Map;
 import java.util.WeakHashMap;
 import net.minecraft.core.Holder;
@@ -45,8 +46,7 @@ public final class SharedStamina {
         || !player.isAlive()
         || player.isCreative()
         || !StaminaConfig.isEnabled()
-        || player.getAttributeValue(StaminaReserve.JUMP_COST) == 0
-        || !Ledges.available(player)
+        || (!Ledges.available(player) && !Ropes.gripping(player))
         || Ledges.hanging(player)
         || player.onClimbable()
         || player.isInLava()) return;
@@ -98,6 +98,7 @@ public final class SharedStamina {
         sample.warning.reset();
       } else if (!reserve.isDepleted()
           && (activity == Activity.LEDGE
+              || activity == Activity.ROPE
               || activity == Activity.HOOK
               || activity == Activity.HANDLE
               || activity == Activity.GLIDING)) {
@@ -119,6 +120,7 @@ public final class SharedStamina {
       return player.isCreative() ? Activity.SUPPORTED : Activity.UNSUPPORTED;
     if (player.isFallFlying()) return Activity.UNSUPPORTED;
     if (sample.jumped && !player.onGround()) return Activity.JUMP;
+    if (Ropes.cost(player) > 0) return Activity.ROPE;
     if (Ledges.hanging(player) || Ledges.cost(player) > 0) return Activity.LEDGE;
     if (sample.zipline) return Activity.ZIPLINE;
     if (sample.handle) return Activity.HANDLE;
@@ -138,6 +140,7 @@ public final class SharedStamina {
     double rate =
         switch (activity) {
           case LEDGE -> -Ledges.cost(player);
+          case ROPE -> -Ropes.cost(player);
           case HOOK -> Hooks.hangingRate(player, activity.rate);
           case RUNNING -> -StaminaConfig.SPRINT.get();
           case JUMP -> -player.getAttributeValue(StaminaReserve.JUMP_COST);
@@ -153,15 +156,15 @@ public final class SharedStamina {
           case HOOK -> player.getAttributeValue(StaminaReserve.HOOK_COST);
           case RUNNING, JUMP, SWIMMING, WADING ->
               player.getAttributeValue(StaminaReserve.MOVEMENT_COST);
-          case LEDGE, CLIMBING -> player.getAttributeValue(StaminaReserve.CLIMB_COST);
+          case LEDGE, CLIMBING, ROPE -> player.getAttributeValue(StaminaReserve.CLIMB_COST);
           default -> 1;
         };
     return -Math.min(Double.MAX_VALUE, cost * multiplier);
   }
 
   static double exertionCost(
-      ServerPlayer player, double baseCost, @Nullable Holder<Attribute> activityEfficiency) {
-    if (!StaminaConfig.isEnabled() || baseCost == 0) return 0;
+      Player player, double baseCost, @Nullable Holder<Attribute> activityEfficiency) {
+    if (!StaminaReserve.get(player).isEnabled() || baseCost == 0) return 0;
     double efficiency = player.getAttributeValue(StaminaReserve.EFFICIENCY) - 1;
     if (activityEfficiency != null) efficiency += player.getAttributeValue(activityEfficiency) - 1;
     double multiplier = player.getAttributeValue(StaminaReserve.EXERTION_COST);
@@ -186,7 +189,8 @@ public final class SharedStamina {
   }
 
   public static boolean blocksFastMovement(Player player) {
-    return !player.isCreative() && !player.isPassenger() && StaminaReserve.get(player).isDepleted();
+    return Ropes.preventsSprint(player)
+        || !player.isCreative() && !player.isPassenger() && StaminaReserve.get(player).isDepleted();
   }
 
   @SubscribeEvent
@@ -215,6 +219,7 @@ public final class SharedStamina {
   public static boolean blocksGlider(ServerPlayer player) {
     Sample sample = sample(player);
     return Ledges.hanging(player)
+        || Ropes.gripping(player)
         || Hooks.loadBearing(player)
         || sample.hook
             && sample.slippingHook != null
@@ -321,6 +326,7 @@ public final class SharedStamina {
     WADING(-3, 10, null),
     CLIMBING(0, 10, null),
     LEDGE(0, 10, null),
+    ROPE(0, 10, null),
     HOOK(-3, 10, null),
     HANDLE(-3, 10, null),
     ZIPLINE(-0.5, 10, null),

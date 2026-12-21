@@ -12,6 +12,60 @@ public final class HookSwingTest {
     jumpCarriesTheSwing();
     stabilizerOnlyDampsLoadedSwing();
     chainLengthRemainsBounded();
+    batchedTravelMatchesEachPrediction();
+    duplicateAndExcessCommandsCannotAccelerateTravel();
+  }
+
+  private static double advance(HookReel reel, double length, boolean canWind) {
+    reel.beginTick();
+    HookNetwork.Controls input;
+    while ((input = reel.poll()) != null) {
+      double step = HookSwing.reelStep(input.in() && canWind, input.out(), HookItem.REEL_IN);
+      length = HookSwing.lengthAfterReel(length, 12, step);
+    }
+    return length;
+  }
+
+  private static void batchedTravelMatchesEachPrediction() {
+    var reel = new HookReel();
+    double server = 8;
+    double predicted = 8;
+    int sequence = 30;
+    for (int batch : new int[] {1, 2, 1, 3, 2, 1, 2, 3, 1, 2, 3, 1}) {
+      for (int delay = 1; delay < batch; delay++) {
+        expectNear(advance(reel, server, true), server);
+        expectNear(reel.acknowledged(), sequence);
+      }
+      for (int tick = 0; tick < batch; tick++) {
+        boolean wind = ++sequence <= 38 || sequence >= 47;
+        if (!reel.offer(new HookNetwork.Controls(wind, !wind, false, false, sequence))) {
+          throw new AssertionError("Lost a new travel step");
+        }
+        predicted += wind ? -HookItem.REEL_IN : HookItem.REEL_OUT;
+      }
+      server = advance(reel, server, true);
+      expectNear(server, predicted);
+      expectNear(reel.acknowledged(), sequence);
+    }
+  }
+
+  private static void duplicateAndExcessCommandsCannotAccelerateTravel() {
+    var reel = new HookReel();
+    double length = 8;
+    int sequence = 0;
+    for (int tick = 0; tick < 20; tick++) {
+      for (int count = 0; count < 8; ++count) {
+        var command = new HookNetwork.Controls(true, false, false, false, ++sequence);
+        reel.offer(command);
+        if (reel.offer(command)) throw new AssertionError("Duplicate reel step");
+      }
+      length = advance(reel, length, true);
+    }
+    expectNear(length, 8 - 22 * HookItem.REEL_IN);
+    reel.expire();
+    expectNear(advance(reel, length, true), length);
+    reel.offer(new HookNetwork.Controls(true, false, false, false, ++sequence));
+    expectNear(advance(reel, length, false), length);
   }
 
   private static void tensionPreservesAndFeedsTheSwing() {

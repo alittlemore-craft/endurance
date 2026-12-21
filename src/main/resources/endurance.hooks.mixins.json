@@ -8,6 +8,7 @@
     "HookServerTravelMixin"
   ],
   "client": [
+    "RopeInputMixin",
     "HookFirstPersonPoseMixin",
     "HookItemRenderMixin",
     "HookPlayerPoseMixin",

@@ -1,0 +1,6 @@
+{
+  "parent": "endurance:item/equipment/flat_generated",
+  "textures": {
+    "layer0": "endurance:item/iron_anchor"
+  }
+}

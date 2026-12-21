@@ -2,6 +2,27 @@
 
 [Русский](CHANGELOG.ru.md)
 
+## 0.5.0
+
+- Added reusable climbing ropes that attach to trunks, posts and iron pitons.
+- Iron pitons hold the rope in place. Sliding rings let it move in either direction under tension.
+- Rope bends around obstacles and sags under a climber’s weight. Several players can share a rope.
+- Players can grab a rope within two blocks, even while falling with spare rope in hand. They can switch directly to another rope or span.
+- Movement keys control swinging. Holding Left Shift with a movement key lets players cross spans inclined up to 45°.
+- On steep or hanging sections, players climb with Left Shift and descend with Left Ctrl. They can jump off even with no stamina left.
+- Carrying rope on foot costs no stamina and prevents sprinting. Creative players can carry rope in flight.
+- Stronger throws cost more stamina. A fully charged throw sends the loose end about eight blocks.
+- Players can extend a loaded rope or cut it with shears. Anyone on a section that loses support falls.
+- An unoccupied rope can be reeled in and untied. Pitons can be removed separately.
+- Added Ponder lessons for ropes, pitons and rings. Endurance includes Ponder and Flywheel. Create is optional.
+- Grappling hooks stay attached around corners and on moving whales. Reeling accounts for bends in the chain.
+- With Punchy, the arm extends when casting a grappling hook and the handle stays visible while hanging.
+- Short characters no longer catch the edge when jumping up one block.
+- Ground jumps cost 5 stamina by default. Sprinting adds no extra cost at takeoff.
+- Rapid glider descent defaults to Left Shift and can be rebound separately.
+- With Sky Fauna, a whale’s updraft slows descent on a Basic Glider and lifts Woven and Reinforced Gliders. Rapid descent overrides the updraft.
+- The client and server require the same version of Endurance.
+
 ## 0.4.0
 
 - The Mods screen now shows the Endurance icon.

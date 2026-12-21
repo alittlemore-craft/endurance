@@ -1,11 +1,29 @@
 # A Little More: Endurance
 
-Endurance adds grappling hooks, gliders, ledge climbing and a shared stamina reserve.
+Endurance adds climbing ropes, grappling hooks, gliders, ledge climbing and a shared stamina reserve.
 
 ![Three paragliders, five grappling hooks, stamina mixtures and elixirs, and a hook handle on a display wall.](media/endurance-items.png)
 
 ## Features
 
+- 🪢 **Climbing ropes.** Hold Use on a trunk, post or iron piton to pay
+  out rope. Put away any spare rope and press Use on the loose end to grab
+  it. If the rope has one anchor and you alone hold the loose end, walking
+  toward the knot gathers slack. On the ground, tap Attack
+  for a light toss or hold and release to throw farther. Your stamina limits
+  the charge shown on the meter. A loose end travels farther than the middle.
+  Several players can climb the same line. Once everyone lets go, hold
+  Attack at the knot to reel it in. Keep holding to untie it.
+  Cutting the line with shears can drop another climber.
+- ⚓ **Cliff fittings.** Use an iron piton on solid rock to set the eye
+  where you aim. Leave a free block in front of the rock. Hold Attack on
+  the rope just below the eye to retrieve the line. Mine the iron to take
+  the piton back. Grab a section between the ends, select a piton or ring and press
+  Attack against the cliff. Pitons secure a section. Rings let rope slide
+  through when you pull or a hanging load draws in slack.
+- **Rope lessons.** Hold the Ponder key over a rope, iron piton or sliding
+  ring in the inventory to see that item's lesson first. Endurance includes
+  Ponder and Flywheel. The lessons work without Create.
 - 🪝 **Grappling hooks.** Swing across gaps, reel yourself up to a ledge, or
   lower yourself. Jump off a taut chain to keep your momentum, or hold the
   hook in your off hand to mine while hanging.
@@ -24,9 +42,10 @@ Endurance adds grappling hooks, gliders, ledge climbing and a shared stamina res
 - 🪂 **Three paragliders.** Basic, Woven, and Reinforced Gliders slow your
   fall and can fold or reopen in midair. Woven and Reinforced Gliders can
   gain height in updrafts from fire, lit campfires, or supported active geysers.
-  Hold Left Ctrl to descend through an updraft without folding the canopy.
-- ⚡ **Shared stamina.** Sprinting, swimming, climbing, gliding, and hanging
-  from a hook use the same bar. Recover stamina on solid ground, or turn
+  Hold Left Shift to descend through an updraft without folding the canopy.
+- ⚡ **Shared stamina.** A ground jump costs five stamina by default.
+  Sprinting, swimming, climbing, gliding and hanging from a hook or rope use
+  the same bar. Recover stamina on solid ground, or turn
   stamina off in the mod settings. A sound warns you when about three seconds
   remain while hanging or gliding.
 - 🧪 **Stamina elixirs.** Energizing Elixirs restore stamina. Enduring Elixirs
@@ -47,6 +66,30 @@ Endurance adds grappling hooks, gliders, ledge climbing and a shared stamina res
 **Minecraft 1.21.1 · NeoForge 21.1.248 · Java 21.** Install the same version on the client and server.
 Equipment is in the **A Little More: Endurance** Creative tab.
 
+**Catching and carrying.** Aim at a visible strand within two blocks of your
+body and press Use. During a jump or fall you can catch it even with spare
+rope in hand. Walking with rope costs no extra stamina. Jumping from the
+ground keeps your grip. Holding rope in either hand or gripping a line
+prevents sprinting. In Creative you can carry rope in flight.
+
+**Moving while hanging.** Use the movement keys alone to swing. To cross
+between supports up to 45° from horizontal, hold Left Shift and move along
+the rope, even if it sags deeply. To swing again, release Shift and the
+movement keys, then press a movement key alone. On a steeper span or
+a dangling rope, Left Shift climbs and Left Ctrl descends. When both sides
+of a loop lead up, hold Left Shift and move toward the side you want.
+
+**Changing grips.** While hanging, press Use on another reachable rope or a
+section beyond a fitting to switch directly. Press Use on your own section or
+empty space to let go. Press Jump to release with momentum. With enough
+stamina you also push off in the direction you face.
+
+**Adding length.** On solid ground, release your grip and use spare rope on
+the loose end to add a block. Hold Use to keep adding while the end stays in reach.
+While hanging, aim at the loose end with spare rope and press Attack instead.
+A helper can feed rope at either end. Adding length above a climber can
+lower them. Adding it below lets them climb farther down.
+
 **Controls → Key Binds → A Little More: Endurance** assigns **Catch Ledge**
 and **Help Climb** separately. Hold the catch key to pull up. Jump still
 leaps away. Each player holds their own help key. Reset restores Jump and Use.
@@ -60,17 +103,20 @@ In **Ledge controls**, select **Hold**, **Press in midair** or **Both** (default
 | --- | --- | --- | --- |
 | Create 6.0.10 | Both | Chain conveyors allow stamina recovery | Ride a conveyor to rest. |
 | Sable 2.0.6 | Both | Hooks and grips follow moving ships | Hook a block or catch the deck edge and pull up. |
-| [Sky Fauna](https://github.com/alittlemore-craft/sky-fauna#play) 0.1.0.alpha.6 | Both | Chains wrap around flying whales without harming or steering them | Hook the flank, swing and reel in at a clear edge to board. Bends count toward the chain limit. |
+| [Sky Fauna](https://github.com/alittlemore-craft/sky-fauna#play) | Both | Chains wrap around flying whales. A whale’s tail creates a brief updraft. | Hook the flank to board or glide behind the tail. The updraft slows descent on a Basic Glider and lifts Woven and Reinforced Gliders. |
 | Create Aeronautics 1.3.2 + Create and Sable | Both | Handles and ropes use stamina | Check the reserve before hanging from a handle or riding a rope. |
 | This Rocks! | Both | Active geysers provide lift | Fly a Woven or Reinforced Glider through the updraft. |
 | Carry On | Both | Carrying cargo occupies the hands | Set cargo down before grabbing a ledge or helping a climber. Helpers can crouch. |
 | Punchy | Client | Arm poses during grappling and climbing | Throw a hook or grab an edge. |
 | [Held Models](https://github.com/alittlemore-craft/held-models#play) | Client | 3D hooks, parts and folded gliders | Install Modefite and Puzzle. Each hook setting also controls its chain and thrown head. |
-| Aeroscapes Reimagine | Modpack | Race, nutrition and talents affect stamina. Ground jumps cost five stamina before discounts. | Learn Firm Grip for hanging, Light Step for movement or Climber for ledges, ladders and rescues. |
+| Aeroscapes Reimagine | Modpack | Race, nutrition and talents affect stamina. | Learn Firm Grip for hanging, Light Step for movement or Climber for ropes, ledges, ladders and rescues. |
 
 ## Credits
 
 Endurance is released under [GPL-3.0-or-later](https://www.gnu.org/licenses/gpl-3.0.html).
+[Ponder](https://github.com/Creators-of-Create/Ponder) 1.0.82 and
+[Flywheel](https://github.com/Engine-Room/Flywheel) 1.0.6 are bundled under
+the MIT license. Each library includes its original license and credits.
 Tictim's [Paragliders](https://www.curseforge.com/minecraft/mc-mods/paragliders)
 inspired Endurance's stamina system and paragliders.
 Hook recycling, loot, enchantment definitions and the fragile-block tag adapt

@@ -147,9 +147,15 @@ record LedgeSpace(
             continue;
           Vec3 motion = frame.motion(hand);
           if (!LedgePath.safeApproach(velocity, motion)
-              || !LedgePath.reachable(
-                  shape.maxY - start.y, reach, hook == null && velocity.y > motion.y, vault))
-            continue;
+              || !LedgePath.canCatch(
+                  space.shapes,
+                  start,
+                  half,
+                  shape.maxY,
+                  reach,
+                  hook == null && velocity.y > motion.y,
+                  vault,
+                  hook != null)) continue;
           if (!space.exposed(edge) || !space.clear(start, edge.feet())) continue;
           if ((hook != null || vault) && space.route(edge, vault) == null) continue;
           best = new Catch(space, edge, vault);

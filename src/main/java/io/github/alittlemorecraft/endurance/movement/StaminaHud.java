@@ -34,6 +34,7 @@ public final class StaminaHud {
   private static final RingColors CLIMB = new RingColors(0xff40dff5, 0xff96f7ff, 0xff32737c);
   private static final int[] HOURGLASS = {255, 66, 36, 24, 24, 36, 66, 255};
   private static final int[] ARROW = {24, 60, 126, 255, 24, 24, 24, 24};
+  private static final int[] THROW = {0, 252, 192, 160, 144, 136, 4, 2};
   private static final int[] CROSS = {0, 66, 36, 24, 24, 36, 66, 0};
   private static final int OUTLINE = 0xe6192621;
   private static final int EMPTY = 0xde444a3b;
@@ -65,7 +66,20 @@ public final class StaminaHud {
     int x = position.center(graphics.guiWidth(), true);
     int y = position.center(graphics.guiHeight(), false);
     var climb = LedgeClient.indicator(player, deltaTracker.getGameTimeDeltaPartialTick(false));
-    if (climb != null) drawClimb(graphics, graphics.guiWidth() - x, y, climb);
+    if (climb != null) {
+      drawIndicator(
+          graphics,
+          graphics.guiWidth() - x,
+          y,
+          climb.fill(),
+          climb.blocked() ? EXHAUSTED : climb.preparing() ? EXTRA : CLIMB,
+          climb.blocked() ? CROSS : climb.preparing() ? HOURGLASS : ARROW);
+    } else {
+      double charge =
+          io.github.alittlemorecraft.endurance.rope.RopeClient.charge(
+              player, deltaTracker.getGameTimeDeltaPartialTick(false));
+      if (charge >= 0) drawIndicator(graphics, graphics.guiWidth() - x, y, charge, EXTRA, THROW);
+    }
     var reserve = StaminaReserve.get(player);
     if (!reserve.isEnabled()) {
       shownPlayer.clear();
@@ -126,12 +140,11 @@ public final class StaminaHud {
     graphics.flush();
   }
 
-  private static void drawClimb(GuiGraphics graphics, int x, int y, LedgeClient.Indicator climb) {
+  private static void drawIndicator(
+      GuiGraphics graphics, int x, int y, double fill, RingColors colors, int[] glyph) {
     var vertices = graphics.bufferSource().getBuffer(RenderType.gui());
     var transform = graphics.pose().last().pose();
-    var colors = climb.blocked() ? EXHAUSTED : climb.preparing() ? EXTRA : CLIMB;
-    drawRing(vertices, transform, x, y, 9, climb.fill(), climb.fill(), 1, colors);
-    int[] glyph = climb.blocked() ? CROSS : climb.preparing() ? HOURGLASS : ARROW;
+    drawRing(vertices, transform, x, y, 9, fill, fill, 1, colors);
     for (int border = 1; border >= 0; border--) {
       int color = border == 1 ? 0xff192621 : 0xffffffff;
       for (int row = 0; row < glyph.length; row++) {

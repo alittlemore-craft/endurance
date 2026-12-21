@@ -101,6 +101,12 @@ public final class StaminaReserve implements INBTSerializable<CompoundTag> {
     return isEnabled() && pool.depleted;
   }
 
+  public boolean canAfford(double baseCost) {
+    if (!isEnabled() || player.isCreative()) return true;
+    double cost = SharedStamina.exertionCost(player, baseCost, null);
+    return cost == 0 || !pool.depleted && cost - Math.min(pool.regular, maxStamina()) <= pool.extra;
+  }
+
   public boolean hasAvailableStamina() {
     return !isEnabled()
         || player.isCreative()
@@ -199,7 +205,7 @@ public final class StaminaReserve implements INBTSerializable<CompoundTag> {
         Registries.ATTRIBUTE,
         helper -> {
           for (var attribute : ATTRIBUTES) {
-            double base = attribute == MAX_STAMINA ? HUMAN_RESERVE : attribute == JUMP_COST ? 0 : 1;
+            double base = attribute == MAX_STAMINA ? HUMAN_RESERVE : attribute == JUMP_COST ? 5 : 1;
             double minimum =
                 attribute == MAX_STAMINA
                         || attribute == EXERTION_COST

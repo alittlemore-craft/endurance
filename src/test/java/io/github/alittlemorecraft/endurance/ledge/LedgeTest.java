@@ -20,6 +20,7 @@ public final class LedgeTest {
     batchedInput();
     hintLimit();
     deliberateReach();
+    lowSteps();
     catchModes();
     routeTiming();
     narrowSupport();
@@ -298,6 +299,33 @@ public final class LedgeTest {
         expect(LedgeAnimation.step(planted + .19, -side).rise() > .15);
       }
     }
+  }
+
+  private static void lowSteps() {
+    double reach = 1.17 * .96;
+    var floor = new AABB(0, -1, 0, 1, 0, 1);
+    var rim = new AABB(1, 0, 0, 2, 1, 1);
+    var start = new Vec3(.8, .42, .5);
+    expect(!LedgePath.canCatch(List.of(floor, rim), start, .19, 1, reach, true, false, false));
+    var falling = new Vec3(.8, .1, .5);
+    expect(!LedgePath.canCatch(List.of(floor, rim), falling, .19, 1, reach, false, false, false));
+    expect(
+        !LedgePath.canCatch(
+            List.of(floor.move(0, .5, 0)),
+            start.add(0, .5, 0),
+            .19,
+            1.5,
+            reach,
+            true,
+            false,
+            false));
+    expect(LedgePath.canCatch(List.of(rim), start, .19, 1, reach, true, false, false));
+    expect(
+        LedgePath.canCatch(List.of(floor.move(0, 0, 1)), start, .19, 1, reach, true, false, false));
+    expect(LedgePath.canCatch(List.of(floor), falling, .19, 1, reach, false, false, true));
+    expect(LedgePath.canCatch(List.of(floor), start, .19, 1.5, reach, true, true, false));
+    expect(
+        LedgePath.canCatch(List.of(floor), start.add(0, .4, 0), .19, 2, reach, true, false, false));
   }
 
   private static void deliberateReach() {

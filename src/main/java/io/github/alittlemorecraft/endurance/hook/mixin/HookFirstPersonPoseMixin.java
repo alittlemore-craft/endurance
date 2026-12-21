@@ -1,8 +1,10 @@
 package io.github.alittlemorecraft.endurance.hook.mixin;
 
+import com.llamalad7.mixinextras.sugar.Local;
 import com.mojang.blaze3d.vertex.PoseStack;
 import io.github.alittlemorecraft.endurance.hook.HookClient;
 import io.github.alittlemorecraft.endurance.hook.HookFirstPersonPose;
+import io.github.alittlemorecraft.endurance.hook.HookItem;
 import net.minecraft.client.player.AbstractClientPlayer;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.client.renderer.ItemInHandRenderer;
@@ -15,6 +17,7 @@ import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.ModifyVariable;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 @Mixin(ItemInHandRenderer.class)
@@ -63,6 +66,22 @@ public abstract class HookFirstPersonPoseMixin implements HookFirstPersonPose.Ha
       CallbackInfo callback) {
     mainHandItem = HookClient.firstPersonStack(player, InteractionHand.MAIN_HAND, mainHandItem);
     offHandItem = HookClient.firstPersonStack(player, InteractionHand.OFF_HAND, offHandItem);
+  }
+
+  @ModifyVariable(method = "renderArmWithItem", at = @At("HEAD"), argsOnly = true, ordinal = 2)
+  private float endurance$hookSwing(float swing, @Local(argsOnly = true) ItemStack stack) {
+    return stack.getItem() instanceof HookItem ? HookFirstPersonPose.castSwing(swing) : swing;
+  }
+
+  @ModifyVariable(method = "renderArmWithItem", at = @At("HEAD"), argsOnly = true, ordinal = 3)
+  private float endurance$hookEquip(
+      float equip,
+      @Local(argsOnly = true) AbstractClientPlayer player,
+      @Local(argsOnly = true) InteractionHand hand,
+      @Local(argsOnly = true) ItemStack stack) {
+    return stack.getItem() instanceof HookItem && player.getItemInHand(hand).is(stack.getItem())
+        ? HookFirstPersonPose.gripEquip(equip)
+        : equip;
   }
 
   @Inject(

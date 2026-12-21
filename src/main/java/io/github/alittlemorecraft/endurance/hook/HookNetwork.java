@@ -40,7 +40,6 @@ final class HookNetwork {
 
   record Controls(boolean in, boolean out, boolean jump, boolean steering, int sequence)
       implements CustomPacketPayload {
-    static final Controls IDLE = new Controls(false, false, false, false, 0);
     static final Type<Controls> TYPE = new Type<>(Hooks.id("hook_controls"));
     static final StreamCodec<RegistryFriendlyByteBuf, Controls> CODEC =
         StreamCodec.of(

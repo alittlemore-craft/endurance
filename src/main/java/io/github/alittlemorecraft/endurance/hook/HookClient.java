@@ -7,6 +7,7 @@ import com.mojang.blaze3d.vertex.VertexConsumer;
 import io.github.alittlemorecraft.endurance.compat.EmfHookPose;
 import io.github.alittlemorecraft.endurance.compat.EmfHookSupport;
 import io.github.alittlemorecraft.endurance.movement.glider.GliderFlight;
+import io.github.alittlemorecraft.endurance.rope.RopeClient;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -52,6 +53,8 @@ public final class HookClient {
   private static final String CATEGORY = "key.categories.endurance";
   private static final KeyMapping REEL_IN =
       new KeyMapping("key.endurance.reel_in", GLFW.GLFW_KEY_LEFT_SHIFT, CATEGORY);
+  private static final KeyMapping GLIDER_DESCENT =
+      new KeyMapping("key.endurance.glider_descent", GLFW.GLFW_KEY_LEFT_SHIFT, CATEGORY);
   private static final KeyMapping REEL_OUT =
       new KeyMapping("key.endurance.reel_out", GLFW.GLFW_KEY_LEFT_CONTROL, CATEGORY);
   private static final KeyMapping JUMP =
@@ -60,6 +63,7 @@ public final class HookClient {
       new KeyMapping("key.endurance.prevent_item_use", InputConstants.UNKNOWN.getValue(), CATEGORY);
   private static final Map<Integer, Frame> FRAMES = new HashMap<>();
   private static final Map<Integer, Vec3> PLAYER_SOCKETS = new HashMap<>();
+  private static final Map<Integer, Vec3> ROPE_HANDS = new HashMap<>();
   private static final Matrix4f WORLD_VIEW = new Matrix4f();
   private static final Matrix4f WORLD_PROJECTION = new Matrix4f();
   // Start inside the top plate so the chain meets the mesh at grazing view angles.
@@ -78,10 +82,19 @@ public final class HookClient {
 
   private HookClient() {}
 
+  public static boolean reelIn() {
+    return REEL_IN.isDown();
+  }
+
+  public static boolean reelOut() {
+    return REEL_OUT.isDown();
+  }
+
   @SubscribeEvent
   public static void keys(RegisterKeyMappingsEvent event) {
     event.register(REEL_IN);
     event.register(REEL_OUT);
+    event.register(GLIDER_DESCENT);
     event.register(JUMP);
     event.register(PREVENT_ITEM_USE);
   }
@@ -176,6 +189,10 @@ public final class HookClient {
         && snapshot.head().equals(BuiltInRegistries.ITEM.getKey(hook.head()));
   }
 
+  public static boolean anchored(Player player) {
+    return anchoredFrame(player) != null;
+  }
+
   static @Nullable Frame anchoredFrame(Player player) {
     Frame frame = player.level() == level ? FRAMES.get(player.getId()) : null;
     return frame != null && frame.snapshot.anchored() ? frame : null;
@@ -203,9 +220,11 @@ public final class HookClient {
     jumpHeld = jump;
     boolean out = minecraft.screen == null && REEL_OUT.isDown();
     if (GliderFlight.isOpen(player)) {
-      GliderFlight.sendDescent(player, out);
-      if (out && REEL_OUT.same(minecraft.options.keySprint)) player.setSprinting(false);
-      if (out && REEL_OUT.same(minecraft.options.keyShift)) event.getInput().shiftKeyDown = false;
+      boolean descend = minecraft.screen == null && GLIDER_DESCENT.isDown();
+      GliderFlight.sendDescent(player, descend);
+      if (descend && GLIDER_DESCENT.same(minecraft.options.keySprint)) player.setSprinting(false);
+      if (descend && GLIDER_DESCENT.same(minecraft.options.keyShift))
+        event.getInput().shiftKeyDown = false;
     }
     if (frame == null || !frame.snapshot.anchored()) return;
     if (consumes(minecraft.options.keyShift)) event.getInput().shiftKeyDown = false;
@@ -251,6 +270,7 @@ public final class HookClient {
     FRAMES.clear();
     PLAYER_SOCKETS.clear();
     HookLocalTravel.reset();
+    HookFirstPersonPose.reset();
     level = current;
     jumpHeld = false;
     useHeld = false;
@@ -265,6 +285,38 @@ public final class HookClient {
   @SubscribeEvent
   public static void playerAfter(RenderPlayerEvent.Post event) {
     if (renderingOwner == event.getEntity()) renderingOwner = null;
+  }
+
+  public static void capturePalm(
+      int player, net.minecraft.client.model.geom.ModelPart arm, PoseStack pose) {
+    if (!captureWorld) return;
+    var world = new Matrix4f(WORLD_VIEW).invert().mul(RenderSystem.getModelViewMatrix());
+    Vector4f offset;
+    pose.pushPose();
+    try {
+      arm.translateAndRotate(pose);
+      offset =
+          new Matrix4f(world).mul(pose.last().pose()).transform(new Vector4f(0, 8.5F / 16, 0, 1));
+    } finally {
+      pose.popPose();
+    }
+    if (!offset.isFinite()) return;
+    Vec3 palm = new Vec3(offset.x, offset.y, offset.z);
+    Vec3 eye = Minecraft.getInstance().gameRenderer.getMainCamera().getPosition();
+    Vec3 shift = RopeClient.supportOffset(player, eye.add(palm));
+    if (shift.lengthSqr() > 1e-10) {
+      // The entity renderer restores this pose after its equipment layers.
+      var local = world.mul(pose.last().pose()).invert().transformDirection(shift.toVector3f());
+      if (local.isFinite()) {
+        pose.translate(local.x, local.y, local.z);
+        palm = palm.add(shift);
+      }
+    }
+    ROPE_HANDS.put(player, palm);
+  }
+
+  public static Vec3 ropePalm(int player) {
+    return ROPE_HANDS.get(player);
   }
 
   public static void captureSocket(ItemStack stack, ItemDisplayContext context, PoseStack pose) {
@@ -289,8 +341,7 @@ public final class HookClient {
                 clip,
                 depth,
                 tick,
-                HookFirstPersonPose.motion(
-                    player, hand, partial, HookHangingPose.sample(player, partial)));
+                HookFirstPersonPose.motion(player, hand, partial));
       }
     } else if (renderingOwner != null
         && (context == ItemDisplayContext.THIRD_PERSON_LEFT_HAND
@@ -315,6 +366,7 @@ public final class HookClient {
       WORLD_VIEW.set(event.getModelViewMatrix());
       WORLD_PROJECTION.set(event.getProjectionMatrix());
       PLAYER_SOCKETS.clear();
+      ROPE_HANDS.clear();
       renderingOwner = null;
       captureWorld = true;
     } else if (event.getStage() == RenderLevelStageEvent.Stage.AFTER_ENTITIES) {
@@ -378,7 +430,7 @@ public final class HookClient {
     int side = arm == HumanoidArm.RIGHT ? 1 : -1;
     if (player == minecraft.player && minecraft.options.getCameraType().isFirstPerson()) {
       var hanging = HookHangingPose.sample(minecraft.player, partial);
-      var motion = HookFirstPersonPose.motion(minecraft.player, hand, partial, hanging);
+      var motion = HookFirstPersonPose.motion(minecraft.player, hand, partial);
       boolean captured =
           handSocket != null
               && handSocket.hand == hand

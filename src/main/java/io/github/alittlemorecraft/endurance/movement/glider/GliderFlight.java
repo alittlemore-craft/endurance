@@ -40,6 +40,8 @@ public final class GliderFlight {
       TagKey.create(Registries.BLOCK, GliderTiers.id("geyser_updrafts"));
   private static final Map<ServerPlayer, ServerFlight> SERVER = new WeakHashMap<>();
   private static final Map<Player, Phase> CLIENT = new WeakHashMap<>();
+  private static final Map<Player, Integer> CLIENT_WAKE = new WeakHashMap<>();
+  private static final int WAKE_TICKS = 20;
   private static final double STEEP_SINK = 0.20;
   private static final double AUTO_DEPLOY_DISTANCE = 1.45;
 
@@ -82,6 +84,21 @@ public final class GliderFlight {
 
   public static boolean isOpen(Player player) {
     return GliderTiers.isGlider(player.getMainHandItem()) && phase(player) != Phase.FOLDED;
+  }
+
+  /** Server-side entry point for a short updraft from a passing whale. */
+  public static boolean catchWhaleWake(Player player) {
+    if (!(player instanceof ServerPlayer server)
+        || phase(player) != Phase.GLIDING
+        || !isOpen(player)
+        || endsDescent(player)
+        || !StaminaReserve.get(player).hasAvailableStamina()) return false;
+    var flight = SERVER.get(server);
+    if (flight.steepUntil > player.tickCount || flight.wakeUntil > player.tickCount) return false;
+    flight.wakeUntil = player.tickCount + WAKE_TICKS;
+    if (server.connection != null && server.connection.hasChannel(FlightState.TYPE))
+      PacketDistributor.sendToPlayer(server, state(server, Phase.GLIDING));
+    return true;
   }
 
   public static float steering(Player player) {
@@ -172,7 +189,7 @@ public final class GliderFlight {
   @SubscribeEvent
   public static void network(RegisterPayloadHandlersEvent event) {
     event
-        .registrar("2")
+        .registrar("3")
         .playToServer(
             DescentControl.TYPE,
             DescentControl.CODEC,
@@ -186,6 +203,9 @@ public final class GliderFlight {
               if (context.player().level().getEntity(payload.entityId()) instanceof Player player) {
                 if (payload.phase() == Phase.FOLDED) CLIENT.remove(player);
                 else CLIENT.put(player, payload.phase());
+                if (payload.wakeTicks() > 0)
+                  CLIENT_WAKE.put(player, player.tickCount + payload.wakeTicks());
+                else CLIENT_WAKE.remove(player);
               }
             });
   }
@@ -227,11 +247,16 @@ public final class GliderFlight {
 
   private static void changedPhase(ServerPlayer player, Phase previous, Phase current) {
     if (previous == Phase.FOLDED && current != Phase.FOLDED) Hooks.recallFree(player);
+    if (current != Phase.GLIDING) SERVER.get(player).wakeUntil = 0;
     broadcast(player, current);
   }
 
   private static FlightState state(ServerPlayer player, Phase phase) {
-    return new FlightState(player.getId(), phase);
+    var flight = SERVER.get(player);
+    return new FlightState(
+        player.getId(),
+        phase,
+        flight == null ? 0 : Math.max(0, flight.wakeUntil - player.tickCount));
   }
 
   private static boolean endsDescent(Player player) {
@@ -261,6 +286,11 @@ public final class GliderFlight {
   }
 
   private static double updraft(Player player) {
+    int wakeUntil =
+        player instanceof ServerPlayer server
+            ? SERVER.get(server).wakeUntil
+            : CLIENT_WAKE.getOrDefault(player, 0);
+    if (wakeUntil > player.tickCount) return 1;
     var level = player.level();
     var center = player.blockPosition();
     double strength = 0;
@@ -296,6 +326,7 @@ public final class GliderFlight {
     private double previousHeight;
     private boolean descending;
     private int steepUntil;
+    private int wakeUntil;
 
     ServerFlight(ServerPlayer player) {
       previousHeight = player.getY();
@@ -313,7 +344,8 @@ public final class GliderFlight {
     }
   }
 
-  private record FlightState(int entityId, Phase phase) implements CustomPacketPayload {
+  private record FlightState(int entityId, Phase phase, int wakeTicks)
+      implements CustomPacketPayload {
     private static final Type<FlightState> TYPE = new Type<>(GliderTiers.id("glider_state"));
     private static final StreamCodec<RegistryFriendlyByteBuf, FlightState> STREAM_CODEC =
         StreamCodec.composite(
@@ -321,6 +353,8 @@ public final class GliderFlight {
             FlightState::entityId,
             ByteBufCodecs.VAR_INT.map(FlightState::decodePhase, Phase::ordinal),
             FlightState::phase,
+            ByteBufCodecs.VAR_INT,
+            FlightState::wakeTicks,
             FlightState::new);
 
     private static Phase decodePhase(int index) {
