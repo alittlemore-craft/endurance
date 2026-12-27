@@ -1,4 +1,6 @@
+import java.awt.image.BufferedImage
 import java.util.zip.ZipFile
+import javax.imageio.ImageIO
 
 plugins {
   java
@@ -33,6 +35,7 @@ repositories {
     forRepository { maven("https://api.modrinth.com/maven") }
     filter {
       includeModule("maven.modrinth", "create")
+      includeModule("maven.modrinth", "curios")
       includeModule("maven.modrinth", "create-aeronautics")
       includeModule("maven.modrinth", "sable")
       includeModule("maven.modrinth", "entity-model-features")
@@ -72,6 +75,7 @@ dependencies {
   optionalProviders("maven.modrinth:create:UjX6dr61")
   optionalProviders("maven.modrinth:create-aeronautics:44pLdPGg")
   optionalProviders("maven.modrinth:sable:fg9dTRz9")
+  compileOnly("maven.modrinth:curios:yohfFbgD") { isTransitive = false }
   compileOnly("maven.modrinth:create:UjX6dr61") { isTransitive = false }
   compileOnly("maven.modrinth:sable:fg9dTRz9") { isTransitive = false }
   compileOnly("maven.modrinth:entity-model-features:197m3VoU") { isTransitive = false }
@@ -99,7 +103,41 @@ val metadata =
     .associateWith { providers.gradleProperty(it).get().replace("\"", "\\\"") } +
     ("mod_version" to version.toString())
 
+// Two generated layers extrude the same opaque grip pixels onto coincident faces.
+// Bake just the hand variants together. The inventory still uses the original sprite.
+val hookSprites by tasks.registering {
+  val path = "assets/endurance/textures/item"
+  val source = layout.projectDirectory.dir("src/main/resources/$path")
+  val output = layout.buildDirectory.dir("generated/hookSprites")
+  inputs.files(source.asFileTree.matching { include("*_grappling_hook.png", "*_grip.png") })
+  outputs.dir(output)
+  doLast {
+    val dest = output.get().dir(path).asFile
+    dest.mkdirs()
+    for (material in listOf("iron", "copper", "gold", "diamond", "netherite", "deployed")) {
+      val name = "${material}_grappling_hook"
+      for (grip in listOf("soft", "stabilizing")) {
+        val prefix = if (material == "deployed") "deployed_" else ""
+        val base = ImageIO.read(source.file("$name.png").asFile)
+        val overlay = ImageIO.read(source.file("$prefix${grip}_grip.png").asFile)
+        check(base.width == overlay.width && base.height == overlay.height)
+        val result = BufferedImage(base.width, base.height, BufferedImage.TYPE_INT_ARGB)
+        for (y in 0 until base.height) {
+          for (x in 0 until base.width) {
+            val pixel = overlay.getRGB(x, y)
+            val alpha = pixel ushr 24
+            check(alpha == 0 || alpha == 255)
+            result.setRGB(x, y, if (alpha == 0) base.getRGB(x, y) else pixel)
+          }
+        }
+        check(ImageIO.write(result, "png", dest.resolve("${grip}_$name.png")))
+      }
+    }
+  }
+}
+
 tasks.processResources {
+  from(hookSprites)
   from("publishing/modrinth/icon.png") { rename { "logo.png" } }
   inputs.properties(metadata)
   filesMatching("META-INF/neoforge.mods.toml") { expand(metadata) }

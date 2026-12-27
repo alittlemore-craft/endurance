@@ -42,6 +42,7 @@ final class RopeRoutes extends SavedData {
   static CompoundTag write(RopeLine line) {
     var result = new CompoundTag();
     result.putUUID("id", line.id);
+    result.putInt("revision", line.revision);
     var points = new ListTag();
     for (int i = 0; i <= line.end(); i++) {
       var tag = new CompoundTag();
@@ -49,9 +50,11 @@ final class RopeRoutes extends SavedData {
       tag.putDouble("x", p.x);
       tag.putDouble("y", p.y);
       tag.putDouble("z", p.z);
+      if (line.stoppers.containsKey(i)) tag.putString("stopper", line.stoppers.get(i).name());
       var support = line.supports.get(i);
       if (support != null) {
         tag.putString("kind", support.kind().name());
+        if (line.taut.contains(support)) tag.putBoolean("taut", true);
         if (support.kind() == RopeLine.Kind.ANCHOR) tag.putBoolean("piton", true);
         if (support.kind() == RopeLine.Kind.RING) {
           tag.putBoolean("raised", true);
@@ -68,9 +71,12 @@ final class RopeRoutes extends SavedData {
 
   static RopeLine read(CompoundTag tag) {
     var line = new RopeLine(tag.getUUID("id"));
+    line.revision = tag.getInt("revision");
     for (var value : tag.getList("points", Tag.TAG_COMPOUND)) {
       var node = (CompoundTag) value;
       var p = new Vec3(node.getDouble("x"), node.getDouble("y"), node.getDouble("z"));
+      if (node.contains("stopper"))
+        line.stoppers.put(line.points.size(), RopeLine.Stopper.valueOf(node.getString("stopper")));
       if (node.contains("kind")) {
         var block = BlockPos.of(node.getLong("block"));
         var face = Direction.valueOf(node.getString("face"));
@@ -83,6 +89,8 @@ final class RopeRoutes extends SavedData {
             line.points.size(),
             new RopeLine.Support(
                 block, face, kind, p, kind == RopeLine.Kind.RING ? node.getDouble("offset") : 0));
+        if (node.getBoolean("taut") && line.supports.size() > 1)
+          line.taut.add(line.supports.lastEntry().getValue());
       }
       line.add(p, p);
     }

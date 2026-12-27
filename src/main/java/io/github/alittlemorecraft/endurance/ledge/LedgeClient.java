@@ -59,6 +59,7 @@ public final class LedgeClient {
     private LedgeNetwork.State latest, previous, current;
     private float stride;
     private int reaching;
+    private int hangingTicks;
     private float lastBend, bend;
     private boolean hintConsidered;
     private int sky, block;
@@ -70,6 +71,7 @@ public final class LedgeClient {
     }
 
     void tick() {
+      hangingTicks = Math.min(8, hangingTicks + 1);
       sky = Math.max(0, sky - 2);
       block = Math.max(0, block - 2);
       stride = previous.travel() == current.travel() ? Math.max(0, stride - .5f) : 1;
@@ -176,6 +178,11 @@ public final class LedgeClient {
     track.block =
         Math.max(track.block, Math.max(LightTexture.block(light), LightTexture.block(rendered)));
     return LightTexture.pack(track.block, track.sky);
+  }
+
+  static float catchAge(Player player, float partial) {
+    var track = TRACKS.get(player);
+    return track == null ? 8 : track.hangingTicks + partial;
   }
 
   static float turn(Player player, float degrees, float partialTick) {

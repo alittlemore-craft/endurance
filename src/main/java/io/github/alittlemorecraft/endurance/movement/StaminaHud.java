@@ -34,6 +34,9 @@ public final class StaminaHud {
   private static final RingColors CLIMB = new RingColors(0xff40dff5, 0xff96f7ff, 0xff32737c);
   private static final int[] HOURGLASS = {255, 66, 36, 24, 24, 36, 66, 255};
   private static final int[] ARROW = {24, 60, 126, 255, 24, 24, 24, 24};
+  private static final int[] DOWN = {24, 24, 24, 24, 255, 126, 60, 24};
+  private static final int[] UNLOCK = {28, 34, 2, 2, 126, 102, 102, 126};
+  private static final RingColors RELEASE = new RingColors(0xffff8c30, 0xffffc370, 0xffa44b26);
   private static final int[] THROW = {0, 252, 192, 160, 144, 136, 4, 2};
   private static final int[] CROSS = {0, 66, 36, 24, 24, 36, 66, 0};
   private static final int OUTLINE = 0xe6192621;
@@ -66,7 +69,16 @@ public final class StaminaHud {
     int x = position.center(graphics.guiWidth(), true);
     int y = position.center(graphics.guiHeight(), false);
     var climb = LedgeClient.indicator(player, deltaTracker.getGameTimeDeltaPartialTick(false));
-    if (climb != null) {
+    var rope = io.github.alittlemorecraft.endurance.rope.RopeClient.indicator(player);
+    if (rope != null)
+      drawIndicator(
+          graphics,
+          graphics.guiWidth() - x,
+          y,
+          rope.fill(),
+          rope.release() ? RELEASE : CLIMB,
+          rope.release() ? UNLOCK : rope.up() ? ARROW : DOWN);
+    else if (climb != null) {
       drawIndicator(
           graphics,
           graphics.guiWidth() - x,

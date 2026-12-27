@@ -26,6 +26,20 @@ final class RopeSpan {
     int n = end - start;
     Vec3 a = line.points.get(start), b = line.points.get(end);
     double stock = line.stock(start, end);
+    if (line.taut.contains(line.supports.get(end)) && line.supports.containsKey(start)) {
+      var axis = b.subtract(a).normalize();
+      Vec3 down = new Vec3(0, -1, 0).add(axis.scale(axis.y));
+      double load = 0;
+      for (var rider : loads)
+        if (rider.index() > start && rider.index() < end)
+          load += Math.sin(Math.PI * (rider.index() - start) / n);
+      double sag = Math.min(.025 + .065 * load, Math.min(.16, a.distanceTo(b) * .02));
+      for (int j = 1; j < n; j++) {
+        double t = j / (double) n;
+        line.points.set(start + j, a.lerp(b, t).add(down.scale(4 * sag * t * (1 - t))));
+      }
+      return;
+    }
     if (a.distanceTo(b) >= stock - 1.e-6) {
       for (int j = 1; j < n; j++)
         line.points.set(start + j, a.lerp(b, line.stock(start, start + j) / stock));

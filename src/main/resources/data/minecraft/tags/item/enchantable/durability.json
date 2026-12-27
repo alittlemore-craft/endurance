@@ -1,5 +1,11 @@
 {
   "values": [
-    "#endurance:hooks"
+    "#endurance:hooks",
+    "endurance:safety_tether",
+    "endurance:zipline_trolley",
+    "endurance:climbing_pick",
+    "endurance:reinforced_climbing_pick",
+    "endurance:reinforced_safety_tether",
+    "endurance:reinforced_zipline_trolley"
   ]
 }

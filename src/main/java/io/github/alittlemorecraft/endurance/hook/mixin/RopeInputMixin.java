@@ -11,6 +11,11 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 // Claim rope work before combat mods start a swing at the underlying block.
 @Mixin(value = Minecraft.class, priority = 1200)
 abstract class RopeInputMixin {
+  @Inject(method = "pickBlock", at = @At("HEAD"), cancellable = true)
+  private void endurance$pickRope(CallbackInfo ci) {
+    if (RopeClient.pickItem()) ci.cancel();
+  }
+
   @Inject(method = "startAttack", at = @At("HEAD"), cancellable = true)
   private void endurance$ropeAttack(CallbackInfoReturnable<Boolean> ci) {
     if (RopeClient.press(false)) ci.setReturnValue(false);

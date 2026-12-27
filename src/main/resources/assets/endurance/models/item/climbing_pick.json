@@ -1,0 +1,6 @@
+{
+  "parent": "endurance:item/equipment/flat_pick",
+  "textures": {
+    "layer0": "endurance:item/climbing_pick"
+  }
+}

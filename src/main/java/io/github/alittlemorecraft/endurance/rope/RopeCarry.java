@@ -14,6 +14,10 @@ record RopeCarry(Vec3 pivot, double length, Vec3 second, double remaining) {
         && (second == null || hand.distanceTo(second) < remaining);
   }
 
+  boolean outward(Vec3 hand, Vec3 step) {
+    return hand.subtract(step).subtract(pivot).dot(step) > 1.e-5;
+  }
+
   Vec3 correction(Player player, Vec3 previousFeet) {
     Vec3 reach = Ropes.reach(player);
     return correction(previousFeet.add(reach), player.position().add(reach));
@@ -36,6 +40,13 @@ record RopeCarry(Vec3 pivot, double length, Vec3 second, double remaining) {
     Vec3 offset = hand.subtract(center);
     double distance = offset.length();
     if (distance <= limit + 1.e-7) return hand;
+    // Restrict a level step to the circle at hand height. Projecting onto the
+    // sphere lifts the feet below a high knot and cancels grounded payout.
+    if (before.y == hand.y) {
+      double radius = Math.sqrt(Math.max(0, limit * limit - offset.y * offset.y));
+      double scale = radius / offset.horizontalDistance();
+      return new Vec3(center.x + offset.x * scale, hand.y, center.z + offset.z * scale);
+    }
     return center.add(offset.scale(limit / distance));
   }
 

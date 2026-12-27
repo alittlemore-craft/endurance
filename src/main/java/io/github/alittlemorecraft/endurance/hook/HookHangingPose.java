@@ -113,7 +113,14 @@ public final class HookHangingPose {
 
   public static Runnable thirdPerson(
       AbstractClientPlayer player, PlayerModel<?> model, float partialTick, ArmPose pose) {
-    if (pose.ledge() != null) return LedgePlayerPose.apply(model, pose.ledge(), pose.modelScale());
+    if (pose.ledge() != null)
+      return LedgePlayerPose.apply(
+          model,
+          pose.ledge(),
+          pose.modelScale(),
+          io.github.alittlemorecraft.endurance.rope.RopeClient.cameraFeet(player, partialTick)
+              != null,
+          io.github.alittlemorecraft.endurance.rope.RopeClient.hanging(player));
     return applyArm(player, model, partialTick, pose);
   }
 

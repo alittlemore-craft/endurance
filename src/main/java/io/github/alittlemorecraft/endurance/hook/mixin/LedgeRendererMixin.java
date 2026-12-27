@@ -5,6 +5,7 @@ import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.llamalad7.mixinextras.sugar.Local;
 import com.mojang.blaze3d.vertex.PoseStack;
 import io.github.alittlemorecraft.endurance.ledge.LedgeClient;
+import io.github.alittlemorecraft.endurance.rope.RopeClient;
 import net.minecraft.client.renderer.LevelRenderer;
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.entity.EntityRenderDispatcher;
@@ -39,11 +40,13 @@ abstract class LedgeRendererMixin {
       @Local(argsOnly = true, ordinal = 2) double cameraZ) {
     if (entity instanceof Player player) {
       var pose = LedgeClient.pose(player, partialTick);
-      if (pose != null) {
-        x = pose.feet().x - cameraX;
-        y = pose.feet().y - cameraY;
-        z = pose.feet().z - cameraZ;
-        light = LedgeClient.gripLight(player, light, pose.feet().add(0, player.getEyeHeight(), 0));
+      var feet = pose == null ? RopeClient.visualFeet(player, partialTick) : pose.feet();
+      if (feet != null) {
+        x = feet.x - cameraX;
+        y = feet.y - cameraY;
+        z = feet.z - cameraZ;
+        if (pose != null)
+          light = LedgeClient.gripLight(player, light, feet.add(0, player.getEyeHeight(), 0));
       }
     }
     original.call(dispatcher, entity, x, y, z, yaw, partialTick, stack, buffers, light);

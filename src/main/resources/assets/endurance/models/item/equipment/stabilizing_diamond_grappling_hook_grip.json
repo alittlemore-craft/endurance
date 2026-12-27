@@ -1,7 +1,6 @@
 {
   "parent": "endurance:item/equipment/flat_handheld",
   "textures": {
-    "layer0": "endurance:item/diamond_grappling_hook",
-    "layer1": "endurance:item/stabilizing_grip"
+    "layer0": "endurance:item/stabilizing_diamond_grappling_hook"
   }
 }

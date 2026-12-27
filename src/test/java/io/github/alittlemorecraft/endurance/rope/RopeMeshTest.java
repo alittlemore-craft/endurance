@@ -2,7 +2,10 @@ package io.github.alittlemorecraft.endurance.rope;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.UUID;
+import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 
@@ -91,7 +94,184 @@ final class RopeMeshTest {
     }
   }
 
+  private static void tetherAtWall() {
+    for (double width : new double[] {.498, .6}) {
+      for (int side : new int[] {-1, 1}) {
+        for (int yaw = 0; yaw < 360; yaw++) {
+          var left = new Vec3(1, 0, 0).yRot((float) -Math.toRadians(yaw));
+          var exit = RopeMesh.tetherExit(Vec3.ZERO, left, side, width);
+          if (exit.dot(left) * side < width * .35)
+            throw new AssertionError("Tether crosses the body at yaw " + yaw);
+          if (Math.max(Math.abs(exit.x), Math.abs(exit.z)) + .875 / 16 > width / 2 + 1e-7)
+            throw new AssertionError("Tether enters wall at yaw " + yaw + ": " + exit);
+        }
+      }
+    }
+  }
+
+  private record Edge(Vec3 from, Vec3 to) {}
+
+  private static void closedFittings() {
+    for (double radius : new double[] {.112, .066}) {
+      var edges = new java.util.HashSet<Edge>();
+      var colors = new java.util.HashSet<Integer>();
+      var mesh =
+          new RopeMesh(
+              (a, b, c, d, color) -> {
+                colors.add(color);
+                for (var edge :
+                    List.of(new Edge(a, b), new Edge(b, c), new Edge(c, d), new Edge(d, a)))
+                  if (!edges.add(edge))
+                    throw new AssertionError("Repeated fitting face at " + edge);
+              });
+      var axis = new Vec3(.8, .6, 0);
+      mesh.eye(new Vec3(6, 80, -7), axis, new Vec3(0, 0, 1), radius, 0xff2d9595);
+      if (!colors.equals(java.util.Set.of(0xff2d9595, 0xffeab042)))
+        throw new AssertionError("Missing eye or gate");
+      checkSeams(edges);
+      for (double drop : new double[] {0, radius * 3}) {
+        edges.clear();
+        mesh.waistband(
+            new Vec3(-9, 60, 0),
+            axis,
+            new Vec3(0, 0, -1),
+            new Vec3(.6, -.8, 0),
+            radius / .11,
+            drop,
+            0xff394351);
+        checkSeams(edges);
+      }
+    }
+  }
+
+  private static void checkSeams(java.util.Set<Edge> edges) {
+    if (edges.isEmpty()) throw new AssertionError("Missing fitting");
+    for (var edge : edges)
+      if (!edges.contains(new Edge(edge.to, edge.from)))
+        throw new AssertionError("Fitting segments must share their seams: " + edge);
+  }
+
+  private static void slidingTether() {
+    var clips = new ArrayList<TetherEye>();
+    var vertices = new ArrayList<Vec3>();
+    var mesh = new RopeMesh((a, b, c, d, color) -> vertices.addAll(List.of(a, b, c, d)));
+    var up = new Vec3(0, 1, 0);
+    for (var along : List.of(up, up.reverse())) {
+      var points = List.of(along.reverse(), Vec3.ZERO, along);
+      for (double grip : new double[] {0, .01, .99, 1, 1.01, 1.99, 2}) {
+        clips.clear();
+        mesh.tether(strand -> clips.add(TetherEye.on(strand, grip, along, RiderState.Mode.HAND)));
+        var route = mesh.route(points, List.of(), null, -1);
+        if (!clips.isEmpty())
+          throw new AssertionError("A personal clasp was drawn during rope picking");
+        mesh.drawTethers(route);
+        if (clips.size() != 1) throw new AssertionError("A clasp moved to a different rope");
+        var clip = clips.getFirst();
+        if (Math.abs(clip.center().y) > .94 || Math.abs(clip.along().dot(up)) < .999)
+          throw new AssertionError("A tether slipped over the rope end");
+        if (Math.abs(grip - 1) < .02
+            && Math.abs(clip.center().y - ((grip - 1) * along.y - .255)) > 1e-6)
+          throw new AssertionError("The climbing clasp rose into the hand");
+        for (int metal : new int[] {0xffdce2df, 0xff2d9595}) {
+          vertices.clear();
+          var lock = clip.draw(mesh, new Vec3(.45, -1, 0), metal);
+          if (Math.abs(lock.x - .114) > 1e-6) throw new AssertionError("Strap missed the gate");
+          for (int sign : new int[] {-1, 1}) {
+            var center = clip.center().add(0, sign * .044, 0);
+            if (vertices.stream().noneMatch(p -> Math.abs(p.y - center.y) < .018 && p.x < -.08))
+              throw new AssertionError("Missing band on the climbing clasp");
+          }
+          if (vertices.stream().anyMatch(p -> Math.hypot(p.x, p.z) < .055))
+            throw new AssertionError("Personal clasp cuts the braid");
+        }
+      }
+    }
+    var bend = List.of(new Vec3(-.5, 0, 0), Vec3.ZERO, new Vec3(0, -.5, 0));
+    var strand = mesh.route(bend, List.of(), (a, b) -> null, 1);
+    var clip = TetherEye.on(strand, 1, up.reverse(), RiderState.Mode.HAND);
+    if (Math.abs(clip.center().x) > 1e-6 || clip.center().y >= -.2 || clip.along().y > -.999)
+      throw new AssertionError("Clasp left the rounded strand");
+  }
+
+  private static void wrenchOpening() {
+    var vertices = new ArrayList<Vec3>();
+    var mesh = new RopeMesh((a, b, c, d, color) -> vertices.addAll(List.of(a, b, c, d)));
+    var path = List.of(Vec3.ZERO, new Vec3(0, 0, .5), new Vec3(.5, 0, .5));
+    var pins = new ArrayList<Vec3>();
+    mesh.wrench(.5, (point, axis) -> pins.add(point));
+    mesh.route(path, List.of());
+    if (!pins.equals(List.of(new Vec3(0, 0, .25))))
+      throw new AssertionError("The jaw missed the cable");
+    var center = pins.getFirst();
+    var inside = vertices.stream().filter(p -> Math.abs(p.z - center.z) < .063).toList();
+    if (inside.isEmpty() || inside.stream().anyMatch(p -> Math.abs(p.y) > .5 / 16))
+      throw new AssertionError("The cable clipped the wrench jaw");
+    vertices.clear();
+    mesh.wrench(1, (point, axis) -> pins.add(point));
+    var round = mesh.route(path, List.of(), (a, b) -> b, 1);
+    if (pins.size() != 2
+        || pins.getLast().distanceTo(round.point(1)) > 1e-6
+        || pins.getLast().distanceTo(path.get(1)) < .05)
+      throw new AssertionError("A rounded bend left the wrench behind");
+    for (var cable : List.of(new Vec3(0, .6, .8), new Vec3(0, -1, 0), new Vec3(.6, .8, 0))) {
+      vertices.clear();
+      mesh.wrench(1, (point, axis) -> pins.add(point));
+      mesh.route(List.of(cable.scale(-.5), Vec3.ZERO, cable.scale(.5)), List.of());
+      var pose = WrenchPose.at(pins.getLast(), cable);
+      var inverse = pose.rotation().conjugate(new org.joml.Quaternionf());
+      var jaw =
+          vertices.stream()
+              .map(v -> v.toVector3f().rotate(inverse))
+              .filter(v -> Math.abs(v.z) <= 1.0 / 16 && Math.abs(v.y) < 1.5 / 16)
+              .toList();
+      if (jaw.isEmpty() || jaw.stream().anyMatch(v -> Math.abs(v.y) > .5 / 16))
+        throw new AssertionError("The braid cut through the vertical wrench on " + cable);
+    }
+  }
+
+  private static void selection() {
+    var pin = new Vec3(0, 0, 2);
+    var ring = new RopeNetwork.Fitting(1, RopeLine.Kind.RING, BlockPos.ZERO, Direction.NORTH);
+    var points = List.of(pin.add(0, -.5, 0), pin, pin.add(0, .5, 0));
+    var line =
+        new RopeNetwork.View(
+            ResourceLocation.withDefaultNamespace("overworld"),
+            new UUID(0, 1),
+            1,
+            points,
+            List.of(ring));
+    var end = new Vec3(0, 0, 4);
+    var aim = new RopeSelection(Vec3.ZERO, end);
+    aim.fitting(line, ring, pin);
+    var mesh = new RopeMesh((a, b, c, d, color) -> aim.strand(line, a, b, c, d, true));
+    mesh.strand(points);
+    if (aim.hit() == null || !aim.hit().ring())
+      throw new AssertionError("A strand inside the eye hid the sliding ring");
+    mesh.strand(List.of(new Vec3(-.5, 0, 1), new Vec3(.5, 0, 1)));
+    if (aim.hit() == null || aim.hit().fitting() != null || aim.point().z >= 1)
+      throw new AssertionError("Selected a fitting behind the foreground braid");
+    var clipped = new RopeSelection(Vec3.ZERO, new Vec3(0, 0, 1.8));
+    clipped.fitting(line, ring, pin);
+    if (clipped.hit() != null) throw new AssertionError("Picked through a wall");
+    var offset = new Vec3(.175, 0, 0);
+    var miss = new RopeSelection(offset, end.add(offset));
+    miss.fitting(line, ring, pin);
+    new RopeMesh((a, b, c, d, color) -> miss.strand(line, a, b, c, d, true)).strand(points);
+    if (miss.hit() != null) throw new AssertionError("Picked outside the eye's outline");
+    for (var kind : RopeLine.Stopper.values()) {
+      var stop = new RopeSelection(Vec3.ZERO, end);
+      stop.stopper(line, kind, pin);
+      if (stop.hit() == null || stop.hit().stopper() != kind)
+        throw new AssertionError("Lost stopper material");
+    }
+  }
+
   static void verify() {
+    selection();
+    wrenchOpening();
+    closedFittings();
+    slidingTether();
+    tetherAtWall();
     settlingEye();
     roundedGrip();
     liftedBend();

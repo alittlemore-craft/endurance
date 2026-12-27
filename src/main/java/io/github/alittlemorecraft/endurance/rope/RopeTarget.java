@@ -1,13 +1,30 @@
 package io.github.alittlemorecraft.endurance.rope;
 
 import java.util.List;
+import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.phys.Vec3;
 
 record RopeTarget(double index, double distance, double miss) {
-  private static final double CATCH_RANGE = 2;
+  static final double CATCH_RANGE = 2;
 
-  static boolean reachable(net.minecraft.world.entity.player.Player player, Vec3 point) {
-    return player.getBoundingBox().distanceToSqr(point) <= CATCH_RANGE * CATCH_RANGE;
+  static double catchRange(Player player) {
+    if (player.onGround() || player.getAbilities().flying) return CATCH_RANGE;
+    // Compare the last travelled step on both sides, before gravity accelerates the next one.
+    double dy =
+        player.level().isClientSide() ? player.getY() - player.yo : player.getKnownMovement().y;
+    return fallingRange(dy);
+  }
+
+  static double fallingRange(double dy) {
+    return CATCH_RANGE + Math.clamp((-dy - .4) / .4, 0, 1);
+  }
+
+  static boolean reachable(Player player, Vec3 point) {
+    return reachable(player, point, CATCH_RANGE);
+  }
+
+  static boolean reachable(Player player, Vec3 point, double range) {
+    return player.getBoundingBox().distanceToSqr(point) <= range * range;
   }
 
   static RopeTarget aim(Vec3 eye, Vec3 look, double range, List<Vec3> points) {

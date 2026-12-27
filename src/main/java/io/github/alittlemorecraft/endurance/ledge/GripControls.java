@@ -26,10 +26,11 @@ final class GripControls {
 
   static final int ASSIST_TICKS = 5;
   private static final int TAP_TICKS = 5;
+  private static final int SETTLE_TICKS = 10;
   private static final int PREPARE_TICKS = 10;
   private static final int SLIP_TICKS = 100;
   private boolean jump, sneak, tap, pendingLeap, pendingDrop;
-  private int held, slip;
+  private int age, held, slip;
 
   // Sample on the input side. A burst of position packets is not evidence of a held key.
   static final class Reach {
@@ -71,17 +72,25 @@ final class GripControls {
     boolean drop = pendingDrop;
     boolean leap = pendingLeap;
     pendingDrop = pendingLeap = false;
+    age = Math.min(age + 1, SETTLE_TICKS + PREPARE_TICKS + 1);
     if (!canMove) held = 0;
     else if (jumping) held = Math.min(held + 1, PREPARE_TICKS + 1);
     if (!canMove || held >= TAP_TICKS) tap = false;
     if (drop) return Action.DROP;
     if (!canMove) return Action.HANG;
     if (leap) return Action.LEAP;
-    return held >= (barrier ? TAP_TICKS : PREPARE_TICKS + 1) ? Action.PULL : Action.HANG;
+    return prepared(barrier) >= (barrier ? TAP_TICKS : PREPARE_TICKS + 1)
+        ? Action.PULL
+        : Action.HANG;
+  }
+
+  private int prepared(boolean barrier) {
+    // Delay only the pull. A fresh tap during the pause still leaps.
+    return barrier ? held : Math.min(held, Math.max(0, age - SETTLE_TICKS));
   }
 
   float readiness(boolean barrier) {
-    return Math.min(1, held / (float) (barrier ? TAP_TICKS - 1 : PREPARE_TICKS));
+    return Math.min(1, prepared(barrier) / (float) (barrier ? TAP_TICKS - 1 : PREPARE_TICKS));
   }
 
   boolean losesGrip(boolean rested, boolean supported) {

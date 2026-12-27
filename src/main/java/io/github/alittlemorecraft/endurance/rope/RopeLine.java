@@ -2,6 +2,7 @@ package io.github.alittlemorecraft.endurance.rope;
 
 import java.util.ArrayList;
 import java.util.BitSet;
+import java.util.HashSet;
 import java.util.List;
 import java.util.NavigableMap;
 import java.util.TreeMap;
@@ -18,6 +19,15 @@ final class RopeLine {
   final ArrayList<Vec3> points = new ArrayList<>();
   final ArrayList<Vec3> previous = new ArrayList<>();
   final NavigableMap<Integer, Support> supports = new TreeMap<>();
+  // A fixed fitting retains the fractional spare length of the span preceding it.
+  final HashSet<Support> taut = new HashSet<>();
+
+  enum Stopper {
+    IRON,
+    COPPER
+  }
+
+  final NavigableMap<Integer, Stopper> stoppers = new TreeMap<>();
   int revision;
   int slideDelay;
   private boolean gathering;
@@ -86,10 +96,17 @@ final class RopeLine {
   }
 
   void pin(int index, Support support) {
+    loosen(index);
     supports.put(index, support);
     points.set(index, support.pin);
     previous.set(index, support.pin);
     revision++;
+  }
+
+  void loosen(int index) {
+    taut.remove(supports.get(index));
+    var next = supports.higherEntry(index);
+    if (next != null) taut.remove(next.getValue());
   }
 
   void install(int index, Support support, Terrain terrain) {
@@ -141,7 +158,7 @@ final class RopeLine {
   }
 
   private int slackStart() {
-    if (end() == 0 || !supports.containsKey(0)) return -1;
+    if (end() == 0 || !supports.containsKey(0) || !stoppers.isEmpty()) return -1;
     int previous = 0, available = -1;
     for (var entry : supports.tailMap(0, false).entrySet()) {
       int index = entry.getKey();
@@ -161,7 +178,10 @@ final class RopeLine {
     gathering = true;
   }
 
-  private void shiftSupports(int after, int offset) {
+  void shiftSupports(int after, int offset) {
+    var rings = new TreeMap<>(stoppers.tailMap(after, false));
+    stoppers.tailMap(after, false).clear();
+    rings.forEach((i, kind) -> stoppers.put(i + offset, kind));
     var moving = new TreeMap<>(supports.tailMap(after, false));
     supports.tailMap(after, false).clear();
     moving.forEach((i, s) -> supports.put(i + offset, s));
@@ -171,8 +191,14 @@ final class RopeLine {
   RopeLine split(int index) {
     var tail = new RopeLine(UUID.randomUUID());
     for (int i = index; i <= end(); i++) tail.add(points.get(i), previous.get(i));
+    stoppers.tailMap(index, false).forEach((i, kind) -> tail.stoppers.put(i - index, kind));
+    stoppers.tailMap(index, false).clear();
     supports.tailMap(index, false).forEach((i, s) -> tail.supports.put(i - index, s));
     supports.tailMap(index, false).clear();
+    tail.taut.addAll(taut);
+    tail.taut.retainAll(tail.supports.values());
+    if (!tail.supports.isEmpty()) tail.taut.remove(tail.supports.firstEntry().getValue());
+    taut.retainAll(supports.values());
     points.subList(index + 1, points.size()).clear();
     previous.subList(index + 1, previous.size()).clear();
     revision++;
@@ -233,7 +259,7 @@ final class RopeLine {
     double spare = 0;
     List<Integer> route = new ArrayList<>();
     for (int current = ring; direction != 0 && isRing(current); ) {
-      if (holders.contains(current)) break;
+      if (holders.contains(current) || stoppers.containsKey(current + direction)) break;
       if (move) route.add(current);
       Integer next = direction > 0 ? supports.higherKey(current) : supports.lowerKey(current);
       int stop = next == null ? (direction > 0 ? end() : 0) : next;
@@ -445,7 +471,7 @@ final class RopeLine {
       }
       boolean hanging = !loads.isEmpty() && !carried;
       int passes = hanging ? 8 : 4;
-      links.relax(this, passes);
+      links.relax(this, passes, hanging ? first : -1, hanging ? last : -1);
       constrainLoads(terrain, loads, false);
       resting.clear();
       contactZone.clear();

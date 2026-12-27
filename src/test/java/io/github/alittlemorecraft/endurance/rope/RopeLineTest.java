@@ -13,11 +13,23 @@ public final class RopeLineTest {
   private static final RopeLine.Terrain AIR = (from, to) -> to;
 
   public static void main(String[] args) {
+    RiderStateTest.verify();
+    SuspendedPoseTest.verify();
+    for (var face : Direction.Plane.HORIZONTAL) {
+      var stroke = PickStroke.mount(face, Vec3.ZERO, .6);
+      for (int sign : new int[] {-1, 1}) {
+        float yaw = face.getOpposite().toYRot() + sign * 360;
+        require(stroke.facesWall(yaw + sign * 45), "Oblique climb was blocked");
+        for (int angle : new int[] {46, 90, 180})
+          require(!stroke.facesWall(yaw + sign * angle), "Climbing away from " + face);
+      }
+    }
     extendCutEnd();
     throwsFromGrip();
     RopeVoxelTest.verify();
     RopeContactTest.verify();
     RopeTensionTest.verify();
+    FixedSpanTest.verify();
     RopeMotionTest.verify();
     RopeBridgeTest.main(args);
     RopeTraversalTest.verify();
@@ -44,10 +56,22 @@ public final class RopeLineTest {
     Vec3 pin = new Vec3(9.1, .5, .5);
     line.pin(
         16, new RopeLine.Support(new BlockPos(10, 0, 0), Direction.WEST, RopeLine.Kind.KNOT, pin));
+    line.stoppers.put(12, RopeLine.Stopper.COPPER);
+    var login = new net.minecraft.nbt.CompoundTag();
+    login.putUUID("line", line.id);
+    login.putInt("revision", line.revision);
+    login.putDouble("index", 4);
+    if (!TetherResume.matches(RopeRoutes.read(RopeRoutes.write(line)), login))
+      throw new AssertionError("Lost unchanged support on restart");
     var tail = line.split(8);
+    if (TetherResume.matches(line, login) || TetherResume.matches(tail, login))
+      throw new AssertionError("Stale attachment after cut");
     var material = List.copyOf(tail.points);
     RopeExtension.add(tail, 0, AIR);
     var restored = RopeRoutes.read(RopeRoutes.write(tail));
+    if (!line.stoppers.isEmpty()
+        || !restored.stoppers.equals(java.util.Map.of(6, RopeLine.Stopper.COPPER)))
+      throw new AssertionError("Lost or duplicated stopper");
     if (!restored.loose(0)
         || !restored.supports.containsKey(10)
         || !restored.points.subList(2, 11).equals(material)
@@ -107,6 +131,11 @@ public final class RopeLineTest {
   }
 
   private static void pickup() {
+    for (double speed : new double[] {1.1, 0, -.1, -.4})
+      require(RopeTarget.fallingRange(speed) == 2, "Ordinary catch gained extra reach");
+    require(Math.abs(RopeTarget.fallingRange(-.6) - 2.5) < 1.e-9, "Uneven fall catch ramp");
+    for (double speed : new double[] {-.8, -1.2, -3.9})
+      require(RopeTarget.fallingRange(speed) == 3, "Fast fall catch exceeded its reach");
     var line = new RopeLine(new java.util.UUID(151, 1));
     var pin = new Vec3(0, 1.55, 4);
     for (int i = 0; i <= 16; i++) {

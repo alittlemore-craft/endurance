@@ -58,6 +58,20 @@ public final class LedgePlayerPose {
   }
 
   public static Runnable apply(PlayerModel<?> model, LedgeAnimation pose, Vec3 modelScale) {
+    return apply(model, pose, modelScale, false);
+  }
+
+  public static Runnable apply(
+      PlayerModel<?> model, LedgeAnimation pose, Vec3 modelScale, boolean anchored) {
+    return apply(model, pose, modelScale, anchored, false);
+  }
+
+  public static Runnable apply(
+      PlayerModel<?> model,
+      LedgeAnimation pose,
+      Vec3 modelScale,
+      boolean anchored,
+      boolean hanging) {
     Saved[] saved = {
       new Saved(model.head), new Saved(model.hat), new Saved(model.body), new Saved(model.jacket),
       new Saved(model.leftArm), new Saved(model.leftSleeve), new Saved(model.rightArm),
@@ -77,14 +91,16 @@ public final class LedgePlayerPose {
         back - 12 * Mth.sin(pose.lean()));
     body.setRotation(pose.lean(), 0, pose.roll());
     model.jacket.copyFrom(body);
-    model.head.setPos(body.x, body.y, body.z);
+    model.head.setPos(body.x, body.y, body.z + (hanging ? 1.52f : 0));
     model.head.setRotation(
-        Mth.clamp(model.head.xRot, -1.2F, 1.2F),
+        hanging
+            ? Math.clamp(model.head.xRot * .145f - .39f, -.54f, -.31f)
+            : Mth.clamp(model.head.xRot, -1.2F, 1.2F),
         Mth.clamp(pose.head(), -80, 80) * Mth.DEG_TO_RAD,
         pose.roll() * .35F);
     model.hat.copyFrom(model.head);
-    arm(model.leftArm, body, pose, pose.left(), scale, 1);
-    arm(model.rightArm, body, pose, pose.right(), scale, -1);
+    arm(model.leftArm, body, pose, pose.left(), scale, 1, anchored, hanging);
+    arm(model.rightArm, body, pose, pose.right(), scale, -1, anchored, hanging);
     model.leftSleeve.copyFrom(model.leftArm);
     model.rightSleeve.copyFrom(model.rightArm);
     model.leftLeg.setPos(pose.hipShift() + 1.9F, hip, back);
@@ -98,9 +114,54 @@ public final class LedgePlayerPose {
     };
   }
 
+  private static void suspend(ModelPart arm, ModelPart neck, Vec3 local, int side) {
+    boolean slim = arm.getInitialPose().y > 2.25f;
+    float center = slim ? .5f : 1f;
+    // The grip is on the palm's inner face, not the pivot on its upper arm.
+    float x = side * Math.max(slim ? 1.42f : 1.92f, side * (float) local.x);
+    float y = (float) (24 - local.y), z = (float) -local.z;
+    float close = Math.clamp((7 + z) / 3, 0, 1);
+    float sx = neck.x + side * ((slim ? 5.31f : 5.81f) - 1.08f * close);
+    float sy = neck.y + 3.94f + side * 5 * Mth.sin(neck.zRot);
+    float sz = neck.z - 1.46f;
+    float dx = x - sx, dy = y - sy, dz = z - sz;
+    var correction = new Vector3f(dx, dy, dz);
+    float length = Math.max(.001f, correction.length());
+    // Keep the inner face of the palm parallel to the grip instead of landing on a corner.
+    float inward = (float) Math.asin(Math.clamp(-dx / length, -1, 1));
+    var rotation = new org.joml.Quaternionf().rotationX((float) Math.atan2(dz, dy)).rotateZ(inward);
+    var angles = rotation.getEulerAnglesZYX(new Vector3f());
+    arm.setRotation(angles.x, angles.y, angles.z);
+    var pivot = rotation.transform(new Vector3f(side * center, 9.38f, 0));
+    float excess = length - 9.38f;
+    correction.mul((Math.clamp(excess, -1.1f, 2.36f) - excess) / length);
+    float px = x + correction.x - pivot.x;
+    float extent = Mth.cos(inward) * (slim ? 1.5f : 2f);
+    px = side * Math.max(side * px, extent + .072f - side * pivot.x - .62f * dx / length * side);
+    arm.setPos(px, y + correction.y - pivot.y, z + correction.z - pivot.z);
+    arm.yScale = 1;
+  }
+
   private static void arm(
-      ModelPart arm, ModelPart neck, LedgeAnimation pose, Vec3 hand, Vec3 scale, int side) {
+      ModelPart arm,
+      ModelPart neck,
+      LedgeAnimation pose,
+      Vec3 hand,
+      Vec3 scale,
+      int side,
+      boolean anchored,
+      boolean hanging) {
     Vec3 local = hand.subtract(pose.feet()).yRot(pose.yaw() * Mth.DEG_TO_RAD).multiply(scale);
+    if (hanging && local.y <= 15) {
+      arm.setPos(neck.x + side * 5.12f, neck.y + 3.42f, neck.z);
+      arm.setRotation((float) Math.clamp(-local.z * .09, -.6, .25), 0, -side * .13f);
+      arm.yScale = 1;
+      return;
+    }
+    if (hanging) {
+      suspend(arm, neck, local, side);
+      return;
+    }
     arm.setPos(
         neck.x + side * 5 * Mth.cos(neck.zRot), neck.y + 2 + side * 5 * Mth.sin(neck.zRot), neck.z);
     Vec3 reach = new Vec3(local.x - arm.x, 24 - local.y - arm.y, -local.z - arm.z);
@@ -111,6 +172,11 @@ public final class LedgePlayerPose {
         (float) Math.asin(Mth.clamp(reach.z / Math.max(.001, length), -1, 1)),
         0,
         (float) Math.atan2(-reach.x, reach.y));
-    arm.yScale = Mth.clamp((float) length / 10, .72F, 1.26F);
+    if (anchored) {
+      // Protract the shoulder slightly at full reach, without stretching the skin or sleeve.
+      var shift = reach.normalize().scale(Math.clamp(length - 8.5, -1, 1));
+      arm.setPos(arm.x + (float) shift.x, arm.y + (float) shift.y, arm.z + (float) shift.z);
+      arm.yScale = 1;
+    } else arm.yScale = Mth.clamp((float) length / 10, .72f, 1.26f);
   }
 }

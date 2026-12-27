@@ -14,7 +14,12 @@ import net.minecraft.world.phys.shapes.CollisionContext;
 import org.jetbrains.annotations.Nullable;
 
 record LedgeSpace(
-    ServerPlayer player, LedgeFrame frame, List<AABB> shapes, double radius, double height) {
+    ServerPlayer player,
+    LedgeFrame frame,
+    List<AABB> shapes,
+    List<AABB> supports,
+    double radius,
+    double height) {
   static final double GAP = .025;
 
   record Catch(LedgeSpace space, LedgePath edge, boolean vault) {}
@@ -93,6 +98,7 @@ record LedgeSpace(
     var localX = frame.local(frame.world(center).add(1, 0, 0)).subtract(center);
     double radius = dimensions.width() * .5 * (Math.abs(localX.x) + Math.abs(localX.z)) + GAP;
     List<AABB> shapes = new ArrayList<>();
+    List<AABB> supports = new ArrayList<>();
     var ctx = CollisionContext.of(player);
     var bounds = new AABB(center, center).inflate(2.3, height + 1.6, 2.3);
     for (BlockPos pos :
@@ -102,12 +108,18 @@ record LedgeSpace(
       var chunk = frame.chunk(level, pos);
       if (chunk == null) continue;
       var state = chunk.getBlockState(pos);
-      if (!state.isAir())
-        for (var box : state.getCollisionShape(level, pos, ctx).toAabbs()) {
-          shapes.add(box.move(pos.getX(), pos.getY(), pos.getZ()));
-        }
+      if (state.isAir()) continue;
+      var boxes = state.getCollisionShape(level, pos, ctx);
+      if (boxes.isEmpty()) continue;
+      // Rungs still obstruct the body, even when approached from the side.
+      boolean ladder = state.isLadder(level, pos, player);
+      for (var box : boxes.toAabbs()) {
+        var shape = box.move(pos.getX(), pos.getY(), pos.getZ());
+        shapes.add(shape);
+        if (!ladder) supports.add(shape);
+      }
     }
-    return new LedgeSpace(player, frame, shapes, radius, height);
+    return new LedgeSpace(player, frame, shapes, supports, radius, height);
   }
 
   static @Nullable Catch find(ServerPlayer player, Vec3 velocity, @Nullable Vec3 hook) {
@@ -124,7 +136,7 @@ record LedgeSpace(
       Vec3 look = frame.local(world.add(forward)).subtract(start);
       look = new Vec3(look.x, 0, look.z).normalize();
       var space = scan(player, frame, frame.local(hands));
-      for (var shape : space.shapes) {
+      for (var shape : space.supports) {
         double dy = shape.maxY - start.y - reach;
         if (dy > .4 || shape.maxY <= start.y) continue;
         for (Direction out : Direction.Plane.HORIZONTAL) {
@@ -191,7 +203,7 @@ record LedgeSpace(
   }
 
   boolean exposed(LedgePath edge) {
-    if (!shapes.contains(edge.block())) return false;
+    if (!supports.contains(edge.block())) return false;
     Vec3 above = edge.hand().subtract(LedgePath.vector(edge.out()).scale(.01)).add(0, .02, 0);
     for (var shape : shapes) if (shape.contains(above)) return false;
     return true;
@@ -279,7 +291,7 @@ record LedgeSpace(
     for (int tier = 0; tier < 2; tier++) {
       double base = edge.block().maxY + tier;
       LedgePath next = null;
-      for (var shape : shapes) {
+      for (var shape : supports) {
         if (Math.abs(shape.minY - base) > 1.e-5 || Math.abs(shape.maxY - base - 1.5) > 1.e-5)
           continue;
         if (shape.minX >= edge.block().maxX

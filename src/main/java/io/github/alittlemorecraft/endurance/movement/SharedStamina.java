@@ -92,7 +92,7 @@ public final class SharedStamina {
     } else {
       double change = delta(player, activity);
       double before = reserve.stamina();
-      reserve.tick(change, activity.recoveryDelay);
+      reserve.tick(change, activity == Activity.ROPE && change > 0 ? 0 : activity.recoveryDelay);
       if (activity == Activity.SUPPORTED
           && (reserve.stamina() > before || reserve.stamina() >= reserve.maxStamina())) {
         sample.warning.reset();
@@ -120,7 +120,7 @@ public final class SharedStamina {
       return player.isCreative() ? Activity.SUPPORTED : Activity.UNSUPPORTED;
     if (player.isFallFlying()) return Activity.UNSUPPORTED;
     if (sample.jumped && !player.onGround()) return Activity.JUMP;
-    if (Ropes.cost(player) > 0) return Activity.ROPE;
+    if (Ropes.suspended(player)) return Activity.ROPE;
     if (Ledges.hanging(player) || Ledges.cost(player) > 0) return Activity.LEDGE;
     if (sample.zipline) return Activity.ZIPLINE;
     if (sample.handle) return Activity.HANDLE;

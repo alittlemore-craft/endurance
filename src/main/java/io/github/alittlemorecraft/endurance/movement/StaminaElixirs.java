@@ -26,8 +26,10 @@ import net.minecraft.world.item.alchemy.Potions;
 import net.minecraft.world.item.crafting.Ingredient;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.gameevent.GameEvent;
+import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
+import net.neoforged.neoforge.client.event.RegisterColorHandlersEvent;
 import net.neoforged.neoforge.common.crafting.DataComponentIngredient;
 import net.neoforged.neoforge.event.BuildCreativeModeTabContentsEvent;
 import net.neoforged.neoforge.event.brewing.RegisterBrewingRecipesEvent;
@@ -84,6 +86,10 @@ public final class StaminaElixirs {
     var goldenCarrot = Ingredient.of(Items.GOLDEN_CARROT);
     var glowstone = Ingredient.of(Items.GLOWSTONE_DUST);
     builder.addRecipe(water, carrot, Formula.ENERGIZING_2.result());
+    builder.addRecipe(
+        Formula.ENERGIZING_2.ingredient(),
+        Ingredient.of(Items.REDSTONE),
+        Formula.EFFICIENCY.result());
     builder.addRecipe(Formula.ENERGIZING_2.ingredient(), glowstone, Formula.ENERGIZING_3.result());
     builder.addRecipe(Formula.ENERGIZING_2.ingredient(), goldenCarrot, Formula.ENDURING_2.result());
     builder.addRecipe(Formula.ENERGIZING_3.ingredient(), goldenCarrot, Formula.ENDURING_3.result());
@@ -130,6 +136,7 @@ public final class StaminaElixirs {
     ENERGIZING_1("energizing_elixir_1", 1000, 0, -1, 0),
     ENERGIZING_2("energizing_elixir_2", 2000, 0, 0, 1200),
     ENERGIZING_3("energizing_elixir_3", 3000, 0, 1, 2400),
+    EFFICIENCY("efficiency_elixir", 0, 0, 0, 3600),
     ENDURING_1("enduring_elixir_1", 0, 500, -1, 0),
     ENDURING_2("enduring_elixir_2", 0, 1000, -1, 0),
     ENDURING_3("enduring_elixir_3", 0, 2000, -1, 0),
@@ -238,6 +245,18 @@ public final class StaminaElixirs {
         tooltip.add(
             Component.translatable(
                 TOOLTIP + "efficiency", formula.efficiencyLevel + 1, formula.efficiencyTicks / 20));
+    }
+  }
+
+  @EventBusSubscriber(modid = EnduranceMod.MOD_ID, value = Dist.CLIENT)
+  public static final class BottleTint {
+    private BottleTint() {}
+
+    @SubscribeEvent
+    public static void colors(RegisterColorHandlersEvent.Item event) {
+      event.register(
+          (stack, layer) -> layer == 0 ? 0xff000000 | EFFICIENCY_EFFECT.value().getColor() : -1,
+          Formula.EFFICIENCY.item.get());
     }
   }
 

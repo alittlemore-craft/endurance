@@ -1,5 +1,6 @@
 package io.github.alittlemorecraft.endurance.hook;
 
+import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.PoseStack;
 import io.github.alittlemorecraft.endurance.compat.EmfHookPose;
 import io.github.alittlemorecraft.endurance.compat.EmfHookSupport;
@@ -21,6 +22,7 @@ import net.minecraft.world.entity.HumanoidArm;
 import net.minecraft.world.entity.player.PlayerModelPart;
 import net.minecraft.world.item.ItemDisplayContext;
 import net.minecraft.world.item.ItemStack;
+import org.joml.Matrix4f;
 import org.joml.Quaternionf;
 import org.joml.Vector3f;
 import org.joml.Vector4f;
@@ -32,15 +34,20 @@ public final class HookFirstPersonPose {
   private static float extension, last;
   private static boolean extending;
   private static InteractionHand active;
+  private static CastPalm castPalm;
+
+  private record CastPalm(HumanoidArm arm, HookItem hook, Matrix4f pose) {}
 
   static void reset() {
     owner = null;
+    castPalm = null;
   }
 
   private static float reach(AbstractClientPlayer player, InteractionHand hand, float partial) {
     float now = player.tickCount + partial;
     if (owner != player || now < last || now - last > 8) {
       active = null;
+      castPalm = null;
       extending = false;
       owner = player;
       extension = 0;
@@ -49,6 +56,7 @@ public final class HookFirstPersonPose {
     boolean firing = HookClient.deployed(player, player.getItemInHand(hand));
     if (firing && active != hand) {
       active = hand;
+      castPalm = null;
       extension = 0;
       last = now;
     }
@@ -64,11 +72,48 @@ public final class HookFirstPersonPose {
 
   public static boolean usesNativeHand(AbstractClientPlayer player, InteractionHand hand) {
     var held = player.getItemInHand(hand);
-    if (!(held.getItem() instanceof HookItem)) return false;
+    return held.getItem() instanceof HookItem && HookClient.deployed(player, held);
+  }
 
-    var timer = Minecraft.getInstance().getTimer();
-    return reach(player, hand, timer.getGameTimeDeltaPartialTick(false)) > 0
-        || HookClient.deployed(player, held);
+  // Once the head docks, move Punchy's live grip as a unit from the last extended palm.
+  public static @Nullable Matrix4f recovery(
+      AbstractClientPlayer player,
+      HumanoidArm arm,
+      ModelPart part,
+      PoseStack matrices,
+      boolean slim,
+      float partial) {
+    if (owner != player || castPalm == null || arm != castPalm.arm()) return null;
+    float weight = reach(player, active, partial);
+    if (weight == 0
+        || active == null
+        || arm != arm(player, active)
+        || !player.getItemInHand(active).is(castPalm.hook())) {
+      castPalm = null;
+      return null;
+    }
+    if (extending) return null;
+    var view = RenderSystem.getModelViewMatrix();
+    var local = new PoseStack();
+    part.translateAndRotate(local);
+    var live = new Matrix4f(view).mul(matrices.last().pose()).mul(local.last().pose());
+    float center = (slim ? -.5f : -1) * (arm == HumanoidArm.RIGHT ? 1 : -1);
+    var palm = live.transformPosition(center / 16, 8.23f / 16, 0, new Vector3f());
+    var from = live.transformDirection(new Vector3f(0, 1, 0)).normalize();
+    var to = castPalm.pose().transformDirection(new Vector3f(0, 1, 0)).normalize();
+    var position =
+        palm.lerp(castPalm.pose().getTranslation(new Vector3f()), weight, new Vector3f());
+    // Align the forearm without inheriting a different model's roll about that axis.
+    var turn = new Quaternionf().slerp(new Quaternionf().rotationTo(from, to), weight);
+    var transform =
+        new Matrix4f(view)
+            .invert()
+            .translate(position)
+            .rotate(turn)
+            .scale(Mth.lerp(weight, 1, .76f))
+            .translate(-palm.x, -palm.y, -palm.z)
+            .mul(view);
+    return transform.isFinite() ? transform : null;
   }
 
   private static HumanoidArm arm(AbstractClientPlayer player, InteractionHand hand) {
@@ -85,7 +130,7 @@ public final class HookFirstPersonPose {
       PoseStack matrices,
       MultiBufferSource buffers,
       int light) {
-    if (!(stack.getItem() instanceof HookItem)) return;
+    if (!(stack.getItem() instanceof HookItem hook)) return;
     var hanging = HookHangingPose.sample(player, partialTick);
     HumanoidArm arm = arm(player, hand);
     if (hanging != null && hanging.arm() != arm) hanging = null;
@@ -95,7 +140,7 @@ public final class HookFirstPersonPose {
     int side = right ? 1 : -1;
     float weight = reach(player, hand, partialTick);
     lift(matrices, hanging, side, weight);
-    Vector3f grip = grip(itemTransform(player, stack, right));
+    Vector3f grip = itemTransform(player, stack, right).grip();
     if (player.isInvisible()) {
       tilt(matrices, grip, weight, side);
       return;
@@ -113,6 +158,10 @@ public final class HookFirstPersonPose {
     matrices.pushPose();
     matrices.translate(grip.x, grip.y, grip.z);
     matrices.mulPose(new Quaternionf().rotationTo(new Vector3f(0, 1, 0), forearm.normalize()));
+    if (extending && hand == active) {
+      var view = new Matrix4f(RenderSystem.getModelViewMatrix()).mul(matrices.last().pose());
+      castPalm = new CastPalm(arm, hook, view);
+    }
     float scale = .76f;
     matrices.scale(scale, Mth.lerp(weight, .87f, 1.04f), scale);
     matrices.translate(-palmCenter / 16, -8.23F / 16, 0);
@@ -191,8 +240,9 @@ public final class HookFirstPersonPose {
     renderer.endurance$applyHandPose(pose, arm(player, hand), motion.equip(), motion.swing());
     var model = itemTransform(player, player.getItemInHand(hand), right);
     lift(pose, hanging, side, motion.lift());
-    tilt(pose, grip(model), motion.lift(), side);
-    Vector4f point = model.last().pose().transform(new Vector4f(socket).sub(0.5F, 0.5F, 0.5F, 0));
+    tilt(pose, model.grip(), motion.lift(), side);
+    Vector4f point =
+        model.pose().last().pose().transform(new Vector4f(socket).sub(0.5F, 0.5F, 0.5F, 0));
     return pose.last().pose().transform(point);
   }
 
@@ -212,7 +262,9 @@ public final class HookFirstPersonPose {
         Mth.lerp(weight, -.012F, -.133F));
   }
 
-  private static PoseStack itemTransform(
+  private record HandModel(PoseStack pose, Vector3f grip) {}
+
+  private static HandModel itemTransform(
       AbstractClientPlayer player, ItemStack stack, boolean right) {
     Minecraft game = Minecraft.getInstance();
     ItemDisplayContext context =
@@ -223,13 +275,14 @@ public final class HookFirstPersonPose {
         game.getItemRenderer()
             .getModel(stack, player.level(), player, player.getId() + context.ordinal());
     var itemPose = new PoseStack();
-    item.applyTransform(context, itemPose, !right);
-    return itemPose;
-  }
-
-  private static Vector3f grip(PoseStack itemPose) {
-    // Center the shaft in the fist, below the winding mechanism.
-    return itemPose.last().pose().transformPosition(0, (3.84F - 8) / 16, 0, new Vector3f());
+    var rendered = item.applyTransform(context, itemPose, !right);
+    // Without Punchy the native hand also carries the assembled sprite.
+    boolean assembledSprite = !rendered.isGui3d() && !HookClient.deployed(player, stack);
+    float x = assembledSprite ? 4.5F : 8;
+    float y = assembledSprite ? 3.5F : 3.84F;
+    Vector3f grip =
+        itemPose.last().pose().transformPosition((x - 8) / 16, (y - 8) / 16, 0, new Vector3f());
+    return new HandModel(itemPose, grip);
   }
 
   private static void tilt(PoseStack matrices, Vector3f grip, float weight, int side) {

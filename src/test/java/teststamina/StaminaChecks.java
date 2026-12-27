@@ -93,7 +93,7 @@ public final class StaminaChecks {
           creative.getAbilities().instabuild = true;
           drink(creative, "vitality_elixir_1", false);
           drink(creative, "vitality_elixir_2", false);
-          require(StaminaApi.read(creative).capacity() == 1500, "Both ranks in creative");
+          require(StaminaApi.read(creative).capacity() == 2000, "Both ranks in creative");
         }
         case "suspended" -> {
           grants(level, true);
@@ -101,9 +101,10 @@ public final class StaminaChecks {
           drink(new FakePlayer(level, PROFILE), "vitality_elixir_1", false);
           reload(level, 1000);
         }
-        case "restored" -> reload(level, 1500);
+        case "restored" -> reload(level, 2000);
         case "off" -> {
           grants(level, false);
+          drink(new FakePlayer(level, PROFILE), "efficiency_elixir", false);
           drink(new FakePlayer(level, PROFILE), "vitality_elixir_1", false);
         }
         default -> throw new IllegalArgumentException(mode);
@@ -160,6 +161,28 @@ public final class StaminaChecks {
         brewing.hasMix(item("enduring_elixir_2"), new ItemStack(Items.GLOWSTONE_DUST)),
         "Temporary recipe");
     require(!brewing.hasMix(item("enduring_elixir_2"), item("emberheart")), "Wrong ingredient");
+    var base = item("energizing_elixir_2");
+    var redstone = new ItemStack(Items.REDSTONE);
+    require(brewing.hasMix(base, redstone), "Efficiency brewing");
+    require(!brewing.hasMix(item("energizing_elixir_1"), redstone), "Requires Energizing II");
+    batch(level, redstone, "energizing_elixir_2", "efficiency_elixir");
+    var player = new FakePlayer(level, PROFILE);
+    require(StaminaApi.trySpend(player, 100, 0), "Spend before drinking");
+    var before = StaminaApi.read(player);
+    drink(player, "efficiency_elixir", true);
+    require(before.equals(StaminaApi.read(player)), "No direct stamina grant");
+    var effect =
+        BuiltInRegistries.MOB_EFFECT
+            .getHolder(ResourceLocation.fromNamespaceAndPath("endurance", "stamina_efficiency"))
+            .orElseThrow();
+    var active = player.getEffect(effect);
+    require(
+        active != null && active.getDuration() == 3600 && active.getAmplifier() == 0,
+        "Efficiency I for three minutes");
+    require(
+        StaminaApi.trySpend(player, 150, 0)
+            && StaminaApi.read(player).regular() == before.regular() - 100,
+        "Efficiency saves one third of the cost");
     brew(level, "heartroot", "enduring_elixir_2", "vitality_elixir_1", enabled);
     brew(level, "emberheart", "enduring_elixir_3", "vitality_elixir_2", enabled);
   }
@@ -192,7 +215,10 @@ public final class StaminaChecks {
         .getItem()
         .appendHoverText(ingredient, Item.TooltipContext.of(level), tooltip, TooltipFlag.NORMAL);
     require(!tooltip.isEmpty() == enabled, "Brewing hint for " + find);
-    if (!enabled) return;
+    if (enabled) batch(level, ingredient, base, result);
+  }
+
+  private static void batch(ServerLevel level, ItemStack ingredient, String base, String result) {
     BlockPos position = level.getSharedSpawnPos().atY(level.getMaxBuildHeight() - 2);
     var state = Blocks.BREWING_STAND.defaultBlockState();
     require(level.isEmptyBlock(position), "Expected air for brewing fixture");
@@ -207,7 +233,7 @@ public final class StaminaChecks {
       }
       for (int t = 0; t <= 400; t++)
         BrewingStandBlockEntity.serverTick(level, position, state, stand);
-      require(stand.getItem(3).isEmpty(), "One find per batch");
+      require(stand.getItem(3).isEmpty(), "One ingredient per batch");
       for (int slot = 0; slot < 3; slot++) {
         require(stand.getItem(slot).is(item(result).getItem()), "Batch output " + slot);
       }
@@ -221,26 +247,26 @@ public final class StaminaChecks {
     var player = new FakePlayer(level, PROFILE);
     drink(player, "vitality_elixir_2", false);
     drink(player, "vitality_elixir_1", true);
-    require(StaminaApi.read(player).capacity() == 1250, "First rank");
+    require(StaminaApi.read(player).capacity() == 1500, "First rank");
     drink(player, "vitality_elixir_1", false);
     drink(player, "vitality_elixir_2", true);
     drink(player, "vitality_elixir_2", false);
     var status = StaminaApi.read(player);
-    require(status.capacity() == 1500 && status.temporary() == 0, "Both ranks");
+    require(status.capacity() == 2000 && status.temporary() == 0, "Both ranks");
     require(StaminaApi.trySpend(player, status.regular(), 0), "Empty regular reserve");
     drink(player, "energizing_elixir_1", true);
     require(
         StaminaApi.read(player).regular() == 1000 && StaminaApi.read(player).depleted(),
         "Still exhausted");
     require(
-        StaminaApi.restore(player, 1000) == 500 && !StaminaApi.read(player).depleted(),
+        StaminaApi.restore(player, 1000) == 1000 && !StaminaApi.read(player).depleted(),
         "Full recovery");
     var respawned = new FakePlayer(level, PROFILE);
     respawned.restoreFrom(player, false);
     NeoForge.EVENT_BUS.post(new EntityJoinLevelEvent(respawned, level));
-    require(StaminaApi.read(respawned).capacity() == 1500, "Death keeps both ranks");
+    require(StaminaApi.read(respawned).capacity() == 2000, "Death keeps both ranks");
     NbtIo.write(respawned.saveWithoutId(new CompoundTag()), SAVE);
-    reload(level, 1500);
+    reload(level, 2000);
   }
 
   private static void reload(ServerLevel level, int expected) throws IOException {

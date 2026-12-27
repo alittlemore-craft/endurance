@@ -54,12 +54,12 @@ public final class StaminaReserveTest {
 
   private static void grantsRespectCapacityAndExhaustion() {
     var pool = new StaminaReserve.Pool(0, 0, true);
-    require(pool.restore(1000, 1250) == 1000 && pool.depleted, "Rank I needs full recovery");
+    require(pool.restore(1000, 1500) == 1000 && pool.depleted, "Rank I needs full recovery");
     require(pool.grantTemporary(500) == 500 && pool.depleted, "Extra cannot cure exhaustion");
-    require(pool.restore(1000, 1250) == 250 && !pool.depleted, "Report capped restoration");
-    require(pool.restore(1000, 1250) == 0, "Full stamina cannot overflow");
-    require(pool.restore(500, 1500) == 250, "A new rank opens more capacity");
-    require(pool.trySpend(1700, 0, 1500) && pool.extra == 300, "Partly consume extra");
+    require(pool.restore(1000, 1500) == 500 && !pool.depleted, "Report capped restoration");
+    require(pool.restore(1000, 1500) == 0, "Full stamina cannot overflow");
+    require(pool.restore(500, 2000) == 500, "A new rank opens more capacity");
+    require(pool.trySpend(2200, 0, 2000) && pool.extra == 300, "Partly consume extra");
     require(pool.grantTemporary(200) == 0 && pool.extra == 300, "Weaker offer preserves extra");
     require(pool.grantTemporary(500) == 200 && pool.extra == 500, "Only replace missing extra");
     require(pool.grantTemporary(500) == 0 && pool.extra == 500, "Identical grants do not stack");

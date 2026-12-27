@@ -13,6 +13,7 @@ import net.minecraft.world.level.block.entity.BlockEntityType;
 import net.minecraft.world.level.block.state.BlockBehaviour;
 import net.minecraft.world.level.material.PushReaction;
 import net.neoforged.bus.api.IEventBus;
+import net.neoforged.fml.ModList;
 import net.neoforged.neoforge.registries.DeferredItem;
 import net.neoforged.neoforge.registries.DeferredRegister;
 
@@ -61,6 +62,41 @@ public final class RopeItems {
   static final DeferredItem<Item> ANCHOR = fitting("iron_anchor");
   static final DeferredItem<Item> RING = fitting("sliding_ring");
 
+  static final DeferredItem<Item> TETHER =
+      ITEMS.registerItem("safety_tether", p -> ClimbingGear.tether(p.durability(180)));
+  static final DeferredItem<Item> TROLLEY =
+      ITEMS.registerItem(
+          "zipline_trolley", p -> new ClimbingGear(p.durability(256), "zipline_trolley"));
+  static final DeferredItem<Item> PICK =
+      ITEMS.registerItem(
+          "climbing_pick", p -> new ClimbingGear(p.durability(192), "climbing_pick"));
+  static final DeferredItem<Item> STOPPER =
+      ITEMS.registerItem("stopper_ring", p -> new ClimbingGear(p, "stopper_ring"));
+
+  static final DeferredItem<Item> REINFORCED_TETHER =
+      ITEMS.registerItem("reinforced_safety_tether", p -> ClimbingGear.tether(p.durability(360)));
+  static final DeferredItem<Item> REINFORCED_TROLLEY =
+      ITEMS.registerItem(
+          "reinforced_zipline_trolley",
+          p -> new ClimbingGear(p.durability(512), "zipline_trolley"));
+  static final DeferredItem<Item> REINFORCED_PICK =
+      ITEMS.registerItem(
+          "reinforced_climbing_pick", p -> new ClimbingGear(p.durability(384), "climbing_pick"));
+  static final DeferredItem<Item> COPPER_STOPPER =
+      ITEMS.registerItem("copper_stopper_ring", p -> new ClimbingGear(p, "stopper_ring"));
+
+  static boolean pick(ItemStack stack) {
+    return stack.is(PICK.get()) || stack.is(REINFORCED_PICK.get());
+  }
+
+  static boolean stopper(ItemStack stack) {
+    return stack.is(STOPPER.get()) || stack.is(COPPER_STOPPER.get());
+  }
+
+  static Item stopper(RopeLine.Stopper kind) {
+    return kind == RopeLine.Stopper.COPPER ? COPPER_STOPPER.get() : STOPPER.get();
+  }
+
   private RopeItems() {}
 
   static Item fitting(RopeLine.Kind kind) {
@@ -88,7 +124,7 @@ public final class RopeItems {
             });
   }
 
-  private static void hint(List<Component> lines, String action, String... keys) {
+  static void hint(List<Component> lines, String action, String... keys) {
     Object[] args = new Object[keys.length];
     for (int i = 0; i < keys.length; i++) args[i] = Component.keybind(keys[i]);
     lines.add(
@@ -96,6 +132,7 @@ public final class RopeItems {
   }
 
   public static void register(IEventBus bus) {
+    if (ModList.get().isLoaded("curios")) CuriosTether.register();
     BLOCKS.register(bus);
     ENTITIES.register(bus);
     ITEMS.register(bus);

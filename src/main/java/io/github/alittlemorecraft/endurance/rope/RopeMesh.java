@@ -3,6 +3,8 @@ package io.github.alittlemorecraft.endurance.rope;
 import java.util.ArrayList;
 import java.util.BitSet;
 import java.util.List;
+import java.util.function.BiConsumer;
+import java.util.function.Consumer;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 
@@ -160,7 +162,62 @@ final class RopeMesh {
     route(points, eyes, terrain, -1);
   }
 
-  record Strand(List<Vec3> path, double grip) {}
+  record Strand(List<Vec3> path, double grip, int[] nodes, List<Guide> guides) {
+    Vec3 point(double index) {
+      double at = mapped(nodes, index);
+      int lo = (int) at;
+      return path.get(lo).lerp(path.get((int) Math.ceil(at)), at - lo);
+    }
+
+    double distance(double index) {
+      int from = (int) mapped(nodes, index);
+      double length = path.get(from).distanceTo(point(index));
+      for (int i = 1; i <= from; i++) length += path.get(i - 1).distanceTo(path.get(i));
+      return length;
+    }
+
+    // Sample the same bend that guides the visible strand through a wrench.
+    Vec3 guided(double distance) {
+      double at = 0;
+      for (int i = 1; i < path.size(); i++) {
+        var a = path.get(i - 1);
+        var b = path.get(i);
+        double end = at + a.distanceTo(b);
+        if (distance <= end && end > at) {
+          var point = a.lerp(b, (distance - at) / (end - at));
+          for (var guide : guides) point = guide.guide(point, distance);
+          return point;
+        }
+        at = end;
+      }
+      return path.getLast();
+    }
+  }
+
+  private static double mapped(int[] nodes, double grip) {
+    int a = (int) grip, b = (int) Math.ceil(grip);
+    while (a > 0 && nodes[a] == 0) a--;
+    while (b > 0 && b + 1 < nodes.length && nodes[b] == 0) b++;
+    return a == b ? nodes[a] : nodes[a] + (nodes[b] - nodes[a]) * (grip - a) / (b - a);
+  }
+
+  private record Jaw(double index, BiConsumer<Vec3, Vec3> place) {}
+
+  private final List<Jaw> jaws = new ArrayList<>();
+  private final List<Consumer<Strand>> tethers = new ArrayList<>();
+
+  void wrench(double index, BiConsumer<Vec3, Vec3> place) {
+    jaws.add(new Jaw(index, place));
+  }
+
+  void tether(Consumer<Strand> draw) {
+    tethers.add(draw);
+  }
+
+  void drawTethers(Strand strand) {
+    for (var draw : tethers) draw.accept(strand);
+    tethers.clear();
+  }
 
   Strand route(List<Vec3> points, List<Eye> eyes, RopeLine.Terrain terrain, double grip) {
     if (!eyes.isEmpty()) {
@@ -172,7 +229,7 @@ final class RopeMesh {
           approach(points, i, k + 1 == eyes.size() ? points.size() - 1 : eyes.get(k + 1).index, 1);
       }
     }
-    int[] nodes = grip < 0 ? null : new int[points.size()];
+    int[] nodes = grip < 0 && jaws.isEmpty() && tethers.isEmpty() ? null : new int[points.size()];
     var path = new ArrayList<Vec3>(points.size());
     int at = 0;
     for (int k = 0; k < eyes.size(); k++) {
@@ -220,16 +277,28 @@ final class RopeMesh {
       at = shortEnd ? points.size() : after;
     }
     if (at < points.size()) span(path, points.subList(at, points.size()), terrain, nodes, at);
-    strand(path);
-    if (nodes == null) return null;
+    if (nodes == null) {
+      strand(path);
+      return null;
+    }
     // Several links can pass through a single rounded approach. Retain their
     // order along the strand even when another branch of a U touches it.
-    int a = (int) grip, b = (int) Math.ceil(grip);
     nodes[nodes.length - 1] = path.size() - 1;
-    while (a > 0 && nodes[a] == 0) a--;
-    while (b > 0 && nodes[b] == 0) b++;
-    double atGrip = a == b ? nodes[a] : nodes[a] + (nodes[b] - nodes[a]) * (grip - a) / (b - a);
-    return new Strand(path, atGrip);
+    // Place the tool after rounding the line or the braid can miss its narrow jaw.
+    List<Guide> pins = jaws.isEmpty() ? List.of() : new ArrayList<>(jaws.size());
+    var strand = new Strand(path, grip < 0 ? -1 : mapped(nodes, grip), nodes, pins);
+    for (Jaw jaw : jaws) {
+      var pin = strand.point(jaw.index);
+      var a = strand.point(Math.max(0, jaw.index - .13));
+      var b = strand.point(Math.min(nodes.length - 1, jaw.index + .13));
+      var along = b.subtract(a).normalize();
+      if (along.lengthSqr() < .01) along = UP;
+      jaw.place.accept(pin, along);
+      pins.add(new Guide(pin, strand.distance(jaw.index), WrenchPose.through(along)));
+    }
+    jaws.clear();
+    strand(pins.isEmpty() ? path : throughJaws(path, pins), pins, STRAND_RADIUS);
+    return grip < 0 && tethers.isEmpty() ? null : strand;
   }
 
   // Round bends between contacts without moving the simulated grip, the free
@@ -371,15 +440,58 @@ final class RopeMesh {
       Vec3 c = edge(pin, axis, outward, x - rim, y - rim, next),
           d = edge(pin, axis, outward, x - rim, y - rim, t);
       int steel = i == 0 || i == 1 ? 0xffc5cdd3 : i == 4 || i == 5 ? 0xff737a88 : 0xff949da9;
-      faces.draw(a.add(depth), b.add(depth), c.add(depth), d.add(depth), steel);
-      faces.draw(d.subtract(depth), c.subtract(depth), b.subtract(depth), a.subtract(depth), steel);
-      faces.draw(
-          a.subtract(depth),
-          b.subtract(depth),
-          b.add(depth),
-          a.add(depth),
-          i < 3 ? 0xffa1aab6 : 0xff71798a);
-      faces.draw(c.subtract(depth), d.subtract(depth), d.add(depth), c.add(depth), 0xff454d5b);
+      rim(a, b, c, d, depth, steel, i < 3 ? 0xffa1aab6 : 0xff71798a, 0xff454d5b);
+    }
+  }
+
+  private void rim(Vec3 a, Vec3 b, Vec3 c, Vec3 d, Vec3 depth, int face, int outer, int inner) {
+    faces.draw(a.add(depth), b.add(depth), c.add(depth), d.add(depth), face);
+    faces.draw(d.subtract(depth), c.subtract(depth), b.subtract(depth), a.subtract(depth), face);
+    faces.draw(a.subtract(depth), b.subtract(depth), b.add(depth), a.add(depth), outer);
+    faces.draw(c.subtract(depth), d.subtract(depth), d.add(depth), c.add(depth), inner);
+  }
+
+  void waistband(
+      Vec3 at, Vec3 left, Vec3 front, Vec3 up, double width, double extension, int color) {
+    Vec3 depth = up.scale(width * .065);
+    Vec3 across = left.scale(width * .45);
+    at = at.add(front.scale(extension * .5));
+    Vec3 forward = front.scale(width * .31 + extension * .5);
+    for (int sign : new int[] {-1, 1}) {
+      Vec3 a = at.add(forward.subtract(across).scale(sign));
+      Vec3 b = at.add(forward.add(across).scale(sign));
+      Vec3 c = at.add(across.subtract(forward).scale(sign));
+      Vec3 u = front.subtract(left).scale(sign * width * .065);
+      Vec3 v = front.add(left).scale(sign * width * .065);
+      var innerU = u.add(front.scale(sign * width * .04));
+      var innerV = v.add(front.scale(sign * width * .04));
+      rim(a.add(u), b.add(v), b.subtract(innerV), a.subtract(innerU), depth, color, color, color);
+      rim(b.add(v), c.subtract(u), c.add(innerU), b.subtract(innerV), depth, color, color, color);
+    }
+  }
+
+  void eye(Vec3 at, Vec3 x, Vec3 y, double radius, int metal) {
+    // Miter adjoining segments at one shared edge. Overlapping beam ends fight at the gate.
+    double half = radius * .22;
+    Vec3 depth = x.cross(y).scale(half);
+    double slope = Math.tan(Math.PI / 8);
+    Vec3 corner = x.subtract(y.scale(slope));
+    Vec3 a = at.add(corner.scale(radius + half));
+    Vec3 d = at.add(corner.scale(radius - half));
+    for (int i = 0; i < 8; i++) {
+      double angle = (i + .5) * Math.PI / 4;
+      Vec3 next =
+          i == 7
+              ? corner
+              : x.scale(Math.cos(angle))
+                  .add(y.scale(Math.sin(angle)))
+                  .scale(1 / Math.cos(Math.PI / 8));
+      Vec3 b = at.add(next.scale(radius + half));
+      Vec3 c = at.add(next.scale(radius - half));
+      int color = i == 0 ? 0xffeab042 : metal;
+      rim(a, b, c, d, depth, color, color, color);
+      a = b;
+      d = c;
     }
   }
 
@@ -387,7 +499,7 @@ final class RopeMesh {
     return pin.add(axis.scale(UNIT * x * Math.cos(t))).add(outward.scale(UNIT * y * Math.sin(t)));
   }
 
-  private void beam(Vec3 from, Vec3 to, Vec3 across, Vec3 up, double radius, int color) {
+  void beam(Vec3 from, Vec3 to, Vec3 across, Vec3 up, double radius, int color) {
     Vec3 u = across.scale(radius), v = up.scale(radius);
     Vec3[] p = {u.add(v), u.subtract(v), u.add(v).reverse(), v.subtract(u)};
     for (int i = 0; i < 4; i++) {
@@ -397,16 +509,115 @@ final class RopeMesh {
     faces.draw(to.add(p[3]), to.add(p[2]), to.add(p[1]), to.add(p[0]), color);
   }
 
-  private void cap(Vec3[] section, int color, boolean start) {
+  private void cap(Vec3[] section, int color, boolean start, Vec3 center, List<Guide> pins) {
+    if (!pins.isEmpty()) {
+      section = section.clone();
+      for (int i = 0; i < section.length; ++i) section[i] = fitJaw(section[i], center, pins);
+    }
     if (start) faces.draw(section[3], section[2], section[1], section[0], color);
     else faces.draw(section[0], section[1], section[2], section[3], color);
   }
 
+  private static final double STRAND_RADIUS = .875 * UNIT;
+
+  // The tether suspends the waist directly under its clip. Deflect the descending
+  // strand around the rider while keeping both ends of the clipped link in place.
+  static void clearRider(
+      List<Vec3> points,
+      BitSet fixed,
+      double clip,
+      Vec3 feet,
+      Vec3 outward,
+      double width,
+      double height) {
+    double radius = width * .55 + STRAND_RADIUS;
+    for (int i = 0; i < points.size(); i++) {
+      if (fixed.get(i) || i == (int) clip || i == (int) Math.ceil(clip)) continue;
+      Vec3 point = points.get(i);
+      double y = point.y - feet.y;
+      double end = Math.max(-y, y - height);
+      if (end >= .65) continue;
+      Vec3 offset = point.subtract(feet).multiply(1, 0, 1);
+      double distance = offset.length();
+      if (distance >= radius * 1.5) continue;
+      double weight = Math.clamp(3 - 2 * distance / radius, 0, 1) * Math.min(1, 1 - end / .65);
+      double shift = Math.max(0, radius - offset.dot(outward));
+      points.set(i, point.add(outward.scale(shift * weight)));
+    }
+  }
+
+  // The climber can turn diagonally with the collision box flush against a wall.
+  static Vec3 tetherExit(Vec3 waist, Vec3 left, int side, double width) {
+    double limit = Math.max(0, width * .5 - STRAND_RADIUS);
+    Vec3 out = left.scale(side * width * .55);
+    return waist.add(Math.clamp(out.x, -limit, limit), 0, Math.clamp(out.z, -limit, limit));
+  }
+
   void strand(List<Vec3> path) {
+    strand(path, List.of(), STRAND_RADIUS);
+  }
+
+  void strap(List<Vec3> path) {
+    strand(path, List.of(), .028);
+  }
+
+  // The wrench stays vertical even on a free tail. Bend the visible braid
+  // through the horizontal slot and keep the descending run clear of the fist.
+  private record Guide(Vec3 pin, double position, Vec3 through) {
+    Vec3 guide(Vec3 point, double at) {
+      double distance = Math.abs(at - position);
+      if (distance >= .85) return point;
+      var delta = point.subtract(pin);
+      Vec3 axis = at < position ? through.reverse() : through;
+      if (distance <= .12) return pin.add(axis.scale(distance));
+      double clearance = .16 * Math.clamp((.85 - distance) / .18, 0, 1);
+      Vec3 outside = point.add(axis.scale(Math.max(0, clearance - delta.dot(axis))));
+      double t = Math.min(1, (distance - .12) / .14);
+      return pin.add(axis.scale(.12)).lerp(outside, t);
+    }
+  }
+
+  private static List<Vec3> throughJaws(List<Vec3> path, List<Guide> pins) {
+    var result = new ArrayList<Vec3>();
+    Vec3 last = path.getFirst();
+    double position = 0;
+    for (var point : path) {
+      double length = last.distanceTo(point);
+      int samples = 1;
+      for (var guide : pins) {
+        if (position <= guide.position + .85 && position + length >= guide.position - .85) {
+          samples = Math.max(1, (int) Math.ceil(length * 32));
+          break;
+        }
+      }
+      for (int i = 1; i <= samples; i++) {
+        double t = (double) i / samples;
+        Vec3 next = last.lerp(point, t);
+        for (var guide : pins) next = guide.guide(next, position + length * t);
+        result.add(next);
+      }
+      position += length;
+      last = point;
+    }
+    return result;
+  }
+
+  // Compress the braid to fit Create's one-pixel opening. A jaw can sit halfway
+  // between two links, so taper the intermediate sections as well as the ends.
+  private static Vec3 fitJaw(Vec3 point, Vec3 center, List<Guide> pins) {
+    double scale = 1;
+    for (var guide : pins) {
+      double d = center.distanceTo(guide.pin);
+      scale = Math.min(scale, .49 + .51 * Math.max(0, (d - .09) / .16));
+    }
+    return scale < 1 ? center.lerp(point, scale) : point;
+  }
+
+  private void strand(List<Vec3> path, List<Guide> pins, double radius) {
     Vec3[] prev = null;
     Vec3 u = null, before = null, last = null;
     int sides = 4;
-    double radius = .875 * UNIT;
+
     int[] yarn = {0xffb78c56, 0xffc99966, 0xffd5ab76, 0xffbd935e};
 
     for (int i = 0; i < path.size(); i++) {
@@ -429,24 +640,42 @@ final class RopeMesh {
       if (prev != null) {
         double length = center.distanceTo(last);
         int parts = length > .18 ? 4 : 1;
+        boolean taper = false;
+        for (var guide : pins) {
+          if (guide.pin.distanceToSqr(center) <= (length + .25) * (length + .25)) {
+            taper = true;
+            break;
+          }
+        }
+        int pieces = taper ? Math.max(parts, (int) Math.ceil(length * 32)) : parts;
         for (int j = 0; j < sides; j++) {
           int k = (j + 1) % sides;
           Vec3 a = prev[j], b = prev[k];
-          for (int part = 1; part <= parts; part++) {
-            Vec3 d = prev[j].lerp(section[j], (double) part / parts);
-            Vec3 c = prev[k].lerp(section[k], (double) part / parts);
-            int tone = (i * 2 + part + j) % 4;
+          if (taper) {
+            a = fitJaw(a, last, pins);
+            b = fitJaw(b, last, pins);
+          }
+          for (int part = 1; part <= pieces; part++) {
+            double t = (double) part / pieces;
+            Vec3 d = prev[j].lerp(section[j], t);
+            Vec3 c = prev[k].lerp(section[k], t);
+            if (taper) {
+              var axis = last.lerp(center, t);
+              d = fitJaw(d, axis, pins);
+              c = fitJaw(c, axis, pins);
+            }
+            int tone = (i * 2 + (int) Math.ceil(t * parts) + j) % 4;
             faces.draw(a, b, c, d, yarn[tone]);
             a = d;
             b = c;
           }
         }
 
-      } else cap(section, yarn[0], true);
+      } else cap(section, yarn[0], true, center, pins);
       prev = section;
       last = center;
       before = after;
     }
-    if (prev != null) cap(prev, yarn[1], false);
+    if (prev != null) cap(prev, yarn[1], false, last, pins);
   }
 }

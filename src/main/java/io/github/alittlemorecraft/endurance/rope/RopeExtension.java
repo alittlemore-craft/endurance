@@ -1,6 +1,5 @@
 package io.github.alittlemorecraft.endurance.rope;
 
-import java.util.TreeMap;
 import net.minecraft.world.phys.Vec3;
 
 final class RopeExtension {
@@ -11,11 +10,7 @@ final class RopeExtension {
     var p = line.at(index);
     Vec3 direction = p.subtract(line.at(first ? 1 : index - 1)).normalize();
     if (direction.lengthSqr() < .01) direction = new Vec3(0, -1, 0);
-    if (first) {
-      var fixed = new TreeMap<>(line.supports);
-      line.supports.clear();
-      fixed.forEach((i, s) -> line.supports.put(i + 2, s));
-    }
+    if (first) line.shiftSupports(-1, 2);
     for (int i = 0; i < 2; i++) {
       Vec3 next = terrain.sweep(p, p.add(direction.scale(.35)));
       if (next.distanceToSqr(p) < .01) {
@@ -28,6 +23,6 @@ final class RopeExtension {
       line.previous.add(at, next);
       p = next;
     }
-    line.revision++;
+    if (!first) line.revision++;
   }
 }

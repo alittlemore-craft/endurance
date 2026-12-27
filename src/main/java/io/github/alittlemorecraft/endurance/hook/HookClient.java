@@ -64,6 +64,7 @@ public final class HookClient {
   private static final Map<Integer, Frame> FRAMES = new HashMap<>();
   private static final Map<Integer, Vec3> PLAYER_SOCKETS = new HashMap<>();
   private static final Map<Integer, Vec3> ROPE_HANDS = new HashMap<>();
+  private static final Map<Integer, BodyPose> TORSOS = new HashMap<>();
   private static final Matrix4f WORLD_VIEW = new Matrix4f();
   private static final Matrix4f WORLD_PROJECTION = new Matrix4f();
   // Start inside the top plate so the chain meets the mesh at grazing view angles.
@@ -279,12 +280,47 @@ public final class HookClient {
 
   @SubscribeEvent
   public static void playerBefore(RenderPlayerEvent.Pre event) {
-    if (captureWorld) renderingOwner = event.getEntity();
+    if (!captureWorld) return;
+    // A wall can push the detached camera inside the climber's head.
+    if (RopeClient.insideRider(event.getEntity(), event.getPartialTick())) {
+      event.setCanceled(true);
+      return;
+    }
+    renderingOwner = event.getEntity();
   }
 
   @SubscribeEvent
   public static void playerAfter(RenderPlayerEvent.Post event) {
     if (renderingOwner == event.getEntity()) renderingOwner = null;
+  }
+
+  public record BodyPose(
+      org.joml.Matrix4fc torso, org.joml.Matrix4fc leftLeg, org.joml.Matrix4fc rightLeg) {}
+
+  public static void captureTorso(
+      int player, net.minecraft.client.model.PlayerModel<?> model, PoseStack pose) {
+    if (!captureWorld) return;
+    var world = new Matrix4f(WORLD_VIEW).invert().mul(RenderSystem.getModelViewMatrix());
+    var torso = part(world, model.body, pose);
+    var left = part(world, model.leftLeg, pose);
+    var right = part(world, model.rightLeg, pose);
+    if (torso.isFinite() && left.isFinite() && right.isFinite())
+      TORSOS.put(player, new BodyPose(torso, left, right));
+  }
+
+  private static Matrix4f part(
+      Matrix4f world, net.minecraft.client.model.geom.ModelPart part, PoseStack pose) {
+    pose.pushPose();
+    try {
+      part.translateAndRotate(pose);
+      return new Matrix4f(world).mul(pose.last().pose());
+    } finally {
+      pose.popPose();
+    }
+  }
+
+  public static BodyPose torso(int player) {
+    return TORSOS.get(player);
   }
 
   public static void capturePalm(
@@ -367,6 +403,7 @@ public final class HookClient {
       WORLD_PROJECTION.set(event.getProjectionMatrix());
       PLAYER_SOCKETS.clear();
       ROPE_HANDS.clear();
+      TORSOS.clear();
       renderingOwner = null;
       captureWorld = true;
     } else if (event.getStage() == RenderLevelStageEvent.Stage.AFTER_ENTITIES) {
@@ -397,14 +434,9 @@ public final class HookClient {
       Vec3 head = pose.path().getLast();
       Vec3 direction = pose.heading();
       Vec3 eye = Hooks.geometry().toRenderWorld(player, player.getEyePosition(partial));
-      // The server starts at eye level. Blend the first block of visible travel out of the grip.
       Vec3 neck = direction.scale(NECK_LENGTH);
-      if (player == minecraft.player
-          && minecraft.options.getCameraType().isFirstPerson()
-          && !frame.snapshot.anchored()
-          && pose.path().size() == 1
-          && head.distanceToSqr(eye) < 1) {
-        head = grip.add(neck).lerp(head, head.distanceTo(eye));
+      if (!frame.snapshot.anchored() && pose.path().size() == 1) {
+        head = HookSocketProjection.launchHead(eye, grip, head, neck);
       }
       Vec3 socket = head.subtract(neck);
       var route =
@@ -492,8 +524,9 @@ public final class HookClient {
           socket = head.add(offset.x, offset.y, offset.z);
         }
         var lastLink = route.size() > 1 ? route.get(route.size() - 2) : route.getFirst();
+        var previousLink = HookSocketProjection.previousPoint(socket, lastLink, head);
         HookSocketProjection.placeFlatHead(
-            stack, camera.rotation(), socket.subtract(view), lastLink.subtract(view));
+            stack, camera.rotation(), socket.subtract(view), previousLink.subtract(view));
         var type =
             RenderType.entityCutoutNoCull(
                 headId.withPath("textures/item/" + headId.getPath() + ".png"));

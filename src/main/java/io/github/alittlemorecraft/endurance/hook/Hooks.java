@@ -38,6 +38,7 @@ public final class Hooks {
   private static final TagKey<Block> FRAGILE = TagKey.create(Registries.BLOCK, id("fragile"));
   private static final TagKey<Block> NO_ANCHOR =
       TagKey.create(Registries.BLOCK, id("no_hook_anchor"));
+  static final double CAST_SPEED = 1.8;
   static final double CONSTRAINT_TOLERANCE = 0.13;
   private static final Set<RelativeMovement> POSITION_CORRECTION =
       Set.of(
@@ -83,7 +84,8 @@ public final class Hooks {
         || player.isPassenger()) return;
     ServerLevel level = player.serverLevel();
     Vec3 origin = eye(player);
-    Vec3 velocity = geometry.toWorldMotion(player, player.getLookAngle()).normalize().scale(1.8);
+    Vec3 velocity =
+        geometry.toWorldMotion(player, player.getLookAngle()).normalize().scale(CAST_SPEED);
     DEPLOYMENTS.put(
         player,
         new Deployment(

@@ -2,6 +2,7 @@ package io.github.alittlemorecraft.endurance.hook.mixin;
 
 import io.github.alittlemorecraft.endurance.ledge.LedgeClient;
 import io.github.alittlemorecraft.endurance.ledge.LedgeNetwork;
+import io.github.alittlemorecraft.endurance.rope.RopeClient;
 import net.minecraft.client.Camera;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
@@ -32,6 +33,15 @@ abstract class LedgeCameraMixin {
     if (!(entity instanceof Player player)) return original;
     var pose = LedgeClient.pose(player, partialTickTime);
     if (pose == null) {
+      var feet =
+          detached
+              ? RopeClient.visualFeet(player, partialTickTime)
+              : RopeClient.cameraFeet(player, partialTickTime);
+      if (feet != null) {
+        // Preserve camera mods' offsets and third-person collision sweeps.
+        var eye = original.add(feet.subtract(player.getPosition(partialTickTime)));
+        return detached ? eye : eye.add(RopeClient.gripEye(player, partialTickTime));
+      }
       if (detached || player != net.minecraft.client.Minecraft.getInstance().player)
         return original;
       return original.add(LedgeClient.helperEye(partialTickTime));

@@ -21,6 +21,7 @@ public final class LedgeTest {
     hintLimit();
     deliberateReach();
     lowSteps();
+    ladderCorners();
     catchModes();
     routeTiming();
     narrowSupport();
@@ -107,7 +108,7 @@ public final class LedgeTest {
     split.recordInput(false, false, true, false);
     expect(split.update(false, false, true, false) == GripControls.Action.HANG);
     split.recordInput(true, false, true, false);
-    for (int tick = 1; tick <= 10; tick++)
+    for (int tick = 2; tick <= 20; tick++)
       expect(split.update(true, false, true, false) == GripControls.Action.HANG);
     expect(split.update(true, false, true, false) == GripControls.Action.PULL);
     split.recordInput(false, false, true, true);
@@ -301,6 +302,31 @@ public final class LedgeTest {
     }
   }
 
+  private static void ladderCorners() {
+    var rock = new AABB(0, 0, 0, 1, 1, 1);
+    for (var out : Direction.Plane.HORIZONTAL) {
+      var along = LedgePath.vector(out.getClockWise());
+      var normal = LedgePath.vector(out);
+      var center = rock.getCenter().add(along).add(normal.scale(.40625));
+      var half = new Vec3(.5 - Math.abs(normal.x) * .40625, .5, .5 - Math.abs(normal.z) * .40625);
+      var rung = new AABB(center.subtract(half), center.add(half));
+      var feet = new Vec3(.5, -.7, .5).add(normal.scale(.825)).add(along.scale(.55));
+      var space =
+          new LedgeSpace(
+              null,
+              LedgeFrame.TERRAIN,
+              List.of(rock, rung, rung.move(0, 1, 0)),
+              List.of(rock),
+              .325,
+              1.8);
+      var edge = new LedgePath(rock, out, feet.subtract(along.scale(.1)));
+      expect(space.exposed(edge));
+      expect(!space.exposed(new LedgePath(rung, out, feet)));
+      expect(edge.step(space.shapes(), 1, space.radius()).block().equals(rung));
+      expect(edge.step(space.supports(), 1, space.radius()).block().equals(rock));
+    }
+  }
+
   private static void lowSteps() {
     double reach = 1.17 * .96;
     var floor = new AABB(0, -1, 0, 1, 0, 1);
@@ -365,14 +391,26 @@ public final class LedgeTest {
     var held = new GripControls(true, false);
     for (int tick = 0; tick < 10; tick++) {
       expect(held.update(true, false, true, false) == GripControls.Action.HANG);
+      expect(held.readiness(false) == 0);
+    }
+    for (int tick = 0; tick < 10; tick++) {
+      expect(held.update(true, false, true, false) == GripControls.Action.HANG);
       expect(held.readiness(false) == (tick + 1) / 10F);
     }
     expect(held.update(true, false, true, false) == GripControls.Action.PULL);
     var interrupted = new GripControls(false, false);
+    for (int tick = 0; tick < 10; tick++)
+      expect(interrupted.update(false, false, true, false) == GripControls.Action.HANG);
     for (int tick = 0; tick < 7; tick++)
       expect(interrupted.update(true, false, true, false) == GripControls.Action.HANG);
+    expect(interrupted.readiness(false) == .7F);
     expect(interrupted.update(false, false, true, false) == GripControls.Action.HANG);
     expect(interrupted.readiness(false) == 0);
+    var released = new GripControls(false, false);
+    for (int tick = 0; tick < 7; tick++)
+      expect(released.update(true, false, true, false) == GripControls.Action.HANG);
+    expect(released.update(false, false, true, false) == GripControls.Action.HANG);
+    expect(released.update(false, true, true, false) == GripControls.Action.DROP);
   }
 
   private static void rescueBeforeFall() {

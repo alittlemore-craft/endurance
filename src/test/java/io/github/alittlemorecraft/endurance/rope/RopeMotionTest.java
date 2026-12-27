@@ -13,6 +13,7 @@ final class RopeMotionTest {
   private RopeMotionTest() {}
 
   static void verify() {
+    cutBeforeRiderUpdate();
     for (int length : new int[] {35, 70}) fall(length);
     for (boolean reverse : new boolean[] {false, true}) {
       for (int hold : new int[] {0, 12}) hover(reverse, hold);
@@ -20,6 +21,17 @@ final class RopeMotionTest {
       vertical(reverse);
       blend(reverse);
     }
+  }
+
+  private static void cutBeforeRiderUpdate() {
+    var shortened = view(0, 2, 0);
+    var frame = new RopeClient.Frame(shortened, shortened.points(), 0, 1);
+    if (frame.contact(8.4, .5f) != null || frame.contact(10, .5f) != null)
+      throw new AssertionError("Stale rider still attached after the cut");
+    var end = shortened.points().getLast();
+    var near = shortened.points().get(7).lerp(end, .75);
+    if (!frame.contact(8, .5f).equals(end) || !frame.contact(7.75, .5f).equals(near))
+      throw new AssertionError("Cut lost contact on the surviving span");
   }
 
   private static void fall(int length) {

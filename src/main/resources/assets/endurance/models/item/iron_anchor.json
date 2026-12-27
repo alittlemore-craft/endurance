@@ -1,5 +1,5 @@
 {
-  "parent": "endurance:item/equipment/flat_generated",
+  "parent": "endurance:item/equipment/flat_pick",
   "textures": {
     "layer0": "endurance:item/iron_anchor"
   }

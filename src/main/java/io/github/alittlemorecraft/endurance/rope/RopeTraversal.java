@@ -5,7 +5,15 @@ import net.minecraft.world.phys.Vec3;
 /** Resolve input against the strand at the grip before applying the rider's load. */
 final class RopeTraversal {
   private static final double STEP = .26;
+  private static final int MOVEMENT =
+      RopeNetwork.IN
+          | RopeNetwork.OUT
+          | RopeNetwork.LEFT
+          | RopeNetwork.RIGHT
+          | RopeNetwork.FORWARD
+          | RopeNetwork.BACK;
   private boolean waitForNeutral;
+  private boolean suppressSwing;
   private int previousKeys, chosen;
   private Vec3 heading = Vec3.ZERO;
 
@@ -15,7 +23,17 @@ final class RopeTraversal {
     waitForNeutral = true;
   }
 
+  // A tick without a movement packet cannot establish that the player released the keys.
+  void receive(int keys) {
+    if ((keys & MOVEMENT) == 0) waitForNeutral = false;
+  }
+
+  boolean reeling(int keys) {
+    return !waitForNeutral && (keys & (RopeNetwork.IN | RopeNetwork.OUT)) != 0;
+  }
+
   Step move(RopeLine line, double index, int keys, float yaw, boolean grounded) {
+    if (waitForNeutral) return new Step(index, false, Vec3.ZERO);
     Vec3 motion =
         new Vec3(
                 axis(keys, RopeNetwork.LEFT, RopeNetwork.RIGHT),
@@ -30,9 +48,9 @@ final class RopeTraversal {
       heading = motion;
       previousKeys = keys;
     }
-    if (motion.lengthSqr() == 0) waitForNeutral = false;
-    if (!up && !down) return new Step(index, false, waitForNeutral ? Vec3.ZERO : motion);
-    waitForNeutral = motion.lengthSqr() > 0;
+    if (motion.lengthSqr() == 0) suppressSwing = false;
+    if (!up && !down) return new Step(index, false, suppressSwing ? Vec3.ZERO : motion);
+    suppressSwing = motion.lengthSqr() > 0;
     if (up == down) return new Step(index, false, Vec3.ZERO);
 
     var left = branch(line, index, -1, up, motion, grounded);

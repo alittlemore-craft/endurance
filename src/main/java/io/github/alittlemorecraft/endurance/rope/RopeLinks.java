@@ -8,7 +8,11 @@ final class RopeLinks {
   private double[] x = {}, y = {}, z = {}, length = {};
   private boolean[] pinned = {};
 
-  void relax(RopeLine line, int passes) {
+  private int firstLoad, lastLoad;
+
+  void relax(RopeLine line, int passes, int first, int last) {
+    firstLoad = first;
+    lastLoad = last;
     int n = line.points.size();
     if (x.length < n) {
       int cap = Math.max(n, Math.min(RopeLine.LIMIT * 2 + 1, x.length * 2));
@@ -46,16 +50,20 @@ final class RopeLinks {
     double dist = Math.sqrt(dx * dx + dy * dy + dz * dz);
     if (dist < 1.e-6) return;
     double error = dist - length[b];
-    double amount = (error < 0 ? error * .003 : error) / dist * (pinned[a] || pinned[b] ? 1 : .5);
+    double amount = (error < 0 ? error * .003 : error) / dist;
+    // Beyond the outermost rider the loose tail follows a much heavier grip.
+    // On the support side keep the same response as a rider holding the tip.
+    double share =
+        pinned[a] ? 0 : pinned[b] ? 1 : a == lastLoad ? 1.0 / 82 : b == firstLoad ? 81.0 / 82 : .5;
     if (!pinned[a]) {
-      x[a] += dx * amount;
-      y[a] += dy * amount;
-      z[a] += dz * amount;
+      x[a] += dx * amount * share;
+      y[a] += dy * amount * share;
+      z[a] += dz * amount * share;
     }
     if (!pinned[b]) {
-      x[b] -= dx * amount;
-      y[b] -= dy * amount;
-      z[b] -= dz * amount;
+      x[b] -= dx * amount * (1 - share);
+      y[b] -= dy * amount * (1 - share);
+      z[b] -= dz * amount * (1 - share);
     }
   }
 }

@@ -8,7 +8,11 @@
     "HookServerTravelMixin"
   ],
   "client": [
+    "PonderTooltipThreadMixin",
     "RopeInputMixin",
+    "ShoulderRopeAimMixin",
+    "RopeSlotSync",
+    "TrolleyHandMixin",
     "HookFirstPersonPoseMixin",
     "HookItemRenderMixin",
     "HookPlayerPoseMixin",

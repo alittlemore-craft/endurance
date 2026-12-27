@@ -2,8 +2,7 @@
   "loader": "neoforge:item_layers",
   "gui_light": "front",
   "textures": {
-    "layer0": "endurance:item/deployed_grappling_hook",
-    "layer1": "endurance:item/deployed_stabilizing_grip"
+    "layer0": "endurance:item/stabilizing_deployed_grappling_hook"
   },
   "transform": {
     "origin": [0.71875, 0.78125, 0.5],

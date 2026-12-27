@@ -133,6 +133,7 @@ public record LedgeAnimation(
     float high = vault ? 5 : 8;
     float land = pulling ? smooth((tick - high - 1) / 4) : 0;
     float drive = pulling ? pulse(tick, high * .55F, high * .55F) : 0;
+    float catchLoad = pulling ? 0 : pulse(LedgeClient.catchAge(player, partial), 2.5F, 2.5F);
     float stride = pose.stride() * (1 - smooth(tick / 2));
     var balance =
         balance(
@@ -152,13 +153,17 @@ public record LedgeAnimation(
     // Straighten before crossing the lip. Lowering the hips here sinks the straight boot.
     float crouch =
         pulling ? .06F * (1 - smooth((tick - high + 3) / 3)) : pose.slipping() ? .19F : .06F;
-    lean += .017F * balance.breath();
+    // Absorb the catch below planted palms. The server still owns both contact points.
+    lean += .017F * balance.breath() - .11F * catchLoad;
+    crouch += .067F * catchLoad;
     crouch -= .016F * balance.breath();
     float knee = pulling ? pulse(tick, high + .5F, 2.5F) : 0;
     float kick = pulling ? pulse(tick, high + 2, 3) : 0;
     float leftLeg =
         -.28F * (1 - land) + balance.legs() - .84F * knee + (barrier || vault ? -.54F : 0) * over;
     float rightLeg = -.11F * (1 - land) - balance.legs() + .4F * drive - .96F * kick;
+    leftLeg -= .32F * catchLoad;
+    rightLeg -= .21F * catchLoad;
     float swing = over * (vault ? .89F : barrier ? .66F : .33F);
     if (pose.motion() == Motion.ASSIST) {
       lean *= 1 - .86F * rockBack;

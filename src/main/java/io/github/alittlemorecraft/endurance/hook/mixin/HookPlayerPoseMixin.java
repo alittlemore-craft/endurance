@@ -8,6 +8,7 @@ import io.github.alittlemorecraft.endurance.compat.EmfHookSupport;
 import io.github.alittlemorecraft.endurance.hook.HookClient;
 import io.github.alittlemorecraft.endurance.hook.HookHangingPose;
 import io.github.alittlemorecraft.endurance.ledge.LedgeAnimation;
+import io.github.alittlemorecraft.endurance.rope.RopeClient;
 import io.github.alittlemorecraft.endurance.rope.Ropes;
 import net.minecraft.client.model.EntityModel;
 import net.minecraft.client.model.PlayerModel;
@@ -29,6 +30,7 @@ public abstract class HookPlayerPoseMixin<T extends LivingEntity> {
   @Shadow protected EntityModel<T> model;
   @Unique private LedgeAnimation endurance$ledge;
   @Unique private Runnable endurance$restoreArm;
+  @Unique private LedgeAnimation endurance$rope;
 
   @Inject(
       method =
@@ -58,7 +60,16 @@ public abstract class HookPlayerPoseMixin<T extends LivingEntity> {
                 1,
                 endurance$ledge,
                 new Vec3(matrices.last().pose().getScale(new org.joml.Vector3f())));
-    if (Ropes.gripping(player)) {
+    var rope = endurance$rope;
+    if (rope != null) {
+      pose =
+          new HookHangingPose.ArmPose(
+              player.getMainArm().getOpposite(),
+              Vec3.ZERO,
+              1,
+              rope,
+              new Vec3(matrices.last().pose().getScale(new org.joml.Vector3f())));
+    } else if (RopeClient.holdsRope(player)) {
       var arm = player.getMainArm().getOpposite();
       var reach =
           new Vec3(arm == HumanoidArm.LEFT ? .17 : -.17, .31, .52)
@@ -71,13 +82,30 @@ public abstract class HookPlayerPoseMixin<T extends LivingEntity> {
           EmfHookSupport.isSupported()
               ? EmfHookPose.thirdPerson(player, playerModel, partialTick, pose)
               : HookHangingPose.thirdPerson(player, playerModel, partialTick, pose);
-      if (Ropes.gripping(player)) {
+      if (RopeClient.holdsRope(player)) {
         HookClient.capturePalm(
             player.getId(),
             pose.arm() == HumanoidArm.LEFT ? playerModel.leftArm : playerModel.rightArm,
             matrices);
       }
     }
+  }
+
+  @Inject(
+      method =
+          "render(Lnet/minecraft/world/entity/LivingEntity;FFLcom/mojang/blaze3d/vertex/PoseStack;Lnet/minecraft/client/renderer/MultiBufferSource;I)V",
+      at = @At(value = "INVOKE", target = "Lcom/mojang/blaze3d/vertex/PoseStack;popPose()V"))
+  private void endurance$waist(
+      T entity,
+      float yaw,
+      float partial,
+      PoseStack matrices,
+      MultiBufferSource buffers,
+      int light,
+      CallbackInfo callback) {
+    if (entity instanceof AbstractClientPlayer player
+        && model instanceof PlayerModel<?> playerModel)
+      HookClient.captureTorso(player.getId(), playerModel, matrices);
   }
 
   @WrapMethod(
@@ -93,13 +121,21 @@ public abstract class HookPlayerPoseMixin<T extends LivingEntity> {
       Operation<Void> original) {
     Runnable previous = endurance$restoreArm;
     var previousPose = endurance$ledge;
+    var previousRope = endurance$rope;
     float body = entity.yBodyRot, oldBody = entity.yBodyRotO;
     endurance$ledge =
         entity instanceof AbstractClientPlayer player
             ? LedgeAnimation.sample(player, partialTick)
             : null;
     boolean gripping = entity instanceof AbstractClientPlayer player && Ropes.gripping(player);
-    if (gripping) entity.yBodyRot = entity.yBodyRotO = entity.getViewYRot(partialTick);
+    endurance$rope =
+        entity instanceof AbstractClientPlayer player && gripping
+            ? RopeClient.animation(player, partialTick)
+            : null;
+    if (gripping)
+      entity.yBodyRot =
+          entity.yBodyRotO =
+              endurance$rope == null ? entity.getViewYRot(partialTick) : endurance$rope.yaw();
     else if (endurance$ledge != null) entity.yBodyRot = entity.yBodyRotO = endurance$ledge.yaw();
     endurance$restoreArm = null;
     try {
@@ -113,6 +149,7 @@ public abstract class HookPlayerPoseMixin<T extends LivingEntity> {
           entity.yBodyRotO = oldBody;
         }
         endurance$ledge = previousPose;
+        endurance$rope = previousRope;
         endurance$restoreArm = previous;
       }
     }

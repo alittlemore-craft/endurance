@@ -314,7 +314,7 @@ public final class Ledges {
     }
     control.cost = 3;
     if (rested && keys.side() != 0) {
-      var step = grip.edge.step(space.shapes(), keys.side(), space.radius());
+      var step = grip.edge.step(space.supports(), keys.side(), space.radius());
       if (step != null && space.exposed(step) && space.clear(grip.feet, step.feet())) {
         grip.travel += keys.side() * grip.feet.distanceTo(step.feet());
         grip.edge = step;

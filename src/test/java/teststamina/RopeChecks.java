@@ -378,7 +378,7 @@ final class RopeChecks {
       buf.writeUUID(target == null ? new UUID(0, 0) : target.line());
       buf.writeVarInt(target == null ? 0 : target.revision());
       buf.writeFloat(target == null ? 0 : (float) target.index());
-      buf.writeByte(keys);
+      buf.writeVarInt(keys);
       var codec =
           NetworkRegistry.getCodec(
               ResourceLocation.parse("endurance:rope_input"),

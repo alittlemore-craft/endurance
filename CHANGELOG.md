@@ -2,6 +2,42 @@
 
 [Русский](CHANGELOG.ru.md)
 
+## 0.6.0
+
+- Both safety tethers follow the torso and legs. The thinner strap and compact double clasp leave more of the rope visible.
+- A targeted sliding ring shows an outline. Pick Block selects the rope, iron piton or ring under the crosshair. In Survival the item must already be in the inventory.
+- The supporting pick stays planted and moves out of sight gradually as the player turns. First-person hands stay on the same shoulders as the player looks up or down.
+- On vertical ropes, climbers take longer strokes and keep one hand on the rope when stopping.
+- On horizontal ropes, one hand holds the rope while the other reaches. Stopping or reversing mid-reach keeps the hands from jumping along the rope.
+- Ponder shows the climb back to the knot and the jump over the step when rigging a crossing.
+- Flat climbing pick handles sit inside the fist when swinging. The rope clears the legs during a catch and stays in reach near the edge of the screen.
+- Rope close to the camera fades out to keep the view clear during a descent.
+- Searching recipes during a resource reload no longer draws the Ponder key prompt in the background.
+- Grappling hooks launch from the hand and ease back into the resting pose with Punchy. Flat hooks show their prongs in either hand without flickering grips.
+- Both sets of climbing gear have hand-drawn inventory icons. Tethers, trolleys and stopper rings have revised joints to prevent flicker.
+- Flat iron pitons now use the same grip as climbing picks in either hand.
+- The loose end of a climbing rope can be tied to a second fixed support. Players can feed rope while carrying it and adjust tension from either knot on an empty crossing. Tying the loose end replaces any warning from a previous attempt.
+- Climbers can swing freely even with a long loose end below their hands.
+- Two climbing picks let players climb up or sideways on rock and solid ice. A climber can hang from one pick to place an iron piton. Picks stay in the climber’s hands during descent.
+- A worn safety tether clips onto climbing ropes automatically and can attach to a piton. It uses a dedicated Curios slot or the chest slot without Curios.
+- The tether catches an exhausted climber. Stamina returns while hanging, but the tether keeps wearing until unloaded or broken.
+- Zipline trolleys roll downhill. Movement keys accelerate or brake relative to the view. A Create wrench hangs vertically at rest and swings briefly when the rider accelerates or brakes. Both tools stop just before the knot.
+- After switching to a hand grip, climbing and swinging resume once the movement keys are released and pressed again.
+- Trolleys wear with distance. At exhaustion or on breakage, an intact tether catches the rider. Without one the rider falls, even at a loose end.
+- Iron and copper stopper rings let riders rest and recover stamina. Removing a loaded ring breaks it.
+- A progress ring shows when a rider is about to pass a stop or let go. Shears in the main hand can cut a rope during a ride.
+- Reinforced picks, tethers and trolleys use diamonds and last twice as long. Tethers and trolleys accept Mending and Unbreaking.
+- Looking away from the wall stops movement. One pick stays planted while the other turns with the climber.
+- Picks grip masonry and cobblestone. Deepslate, obsidian and metal blocks require two reinforced picks.
+- Pulling up starts half a second after catching a ledge. Ladder edges no longer catch climbers.
+- In a fast fall, rope reach gradually increases from two to three blocks.
+- Climbers hang under the line, alternate hands without stretching their arms, hold the trolley in front of them with both hands and hang from one arm with the rope between the wrench jaws.
+- The safety tether follows the waist during crouching, jumping, flight and crawling. It moves with the body when looking down in first person.
+- In Ponder an animated climber demonstrates rope tension, picks, safety tethers, trolleys and stopper rings.
+- Each Vitality Elixir level permanently adds 500 stamina, including levels already earned.
+- Brewing Energizing Elixir II with redstone dust produces a Stamina Efficiency Elixir. It reduces costs for three minutes without restoring stamina.
+- The client and server require the same version of Endurance.
+
 ## 0.5.0
 
 - Added reusable climbing ropes that attach to trunks, posts and iron pitons.

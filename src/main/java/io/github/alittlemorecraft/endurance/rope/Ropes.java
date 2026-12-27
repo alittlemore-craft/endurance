@@ -5,6 +5,7 @@ import io.github.alittlemorecraft.endurance.hook.RopePath;
 import io.github.alittlemorecraft.endurance.ledge.Ledges;
 import io.github.alittlemorecraft.endurance.movement.StaminaApi;
 import io.github.alittlemorecraft.endurance.movement.StaminaReserve;
+import io.github.alittlemorecraft.endurance.rope.RiderState.Mode;
 import io.github.alittlemorecraft.endurance.rope.RopeNetwork.Action;
 import io.github.alittlemorecraft.endurance.rope.RopeNetwork.Input;
 import java.util.ArrayList;
@@ -43,13 +44,21 @@ public final class Ropes {
   private static final Map<ServerPlayer, Grip> GRIPS = new WeakHashMap<>();
   private static final Map<ServerPlayer, Work> WORK = new WeakHashMap<>();
 
+  static final double TETHER_LENGTH = 2.25;
+
   private Ropes() {}
 
   private enum Operation {
     REEL,
     BASE,
     HEAD,
-    TAIL
+    TAIL,
+    TIGHTEN,
+    LOOSEN;
+
+    boolean adjustment() {
+      return this == TIGHTEN || this == LOOSEN;
+    }
   }
 
   private static final class Work {
@@ -60,6 +69,8 @@ public final class Ropes {
     final ItemStack stack;
     int heard;
     int next;
+    boolean farEnd;
+    int revision;
 
     Work(RopeLine line, InteractionHand hand, Operation action, ServerPlayer player) {
       this.line = line;
@@ -69,6 +80,7 @@ public final class Ropes {
       stack = player.getItemInHand(hand);
       heard = player.tickCount;
       next = heard + 4;
+      revision = line.revision;
     }
   }
 
@@ -88,6 +100,25 @@ public final class Ropes {
     int windup = -1, lastHeld;
     InteractionHand throwingHand;
     ItemStack heldItem;
+    ItemStack device;
+    final RiderState rider = new RiderState();
+    PickClimb picks;
+    Vec3 pin;
+    Vec3 pickStep = Vec3.ZERO;
+
+    boolean attached() {
+      return pin != null || picks == null;
+    }
+
+    void unclipPicks() {
+      pin = null;
+      line = new RopeLine(RopeNetwork.NONE);
+      index = 0;
+    }
+
+    boolean stopper() {
+      return index == Math.rint(index) && line.stoppers.containsKey((int) index);
+    }
 
     Grip(RopeLine line, double index) {
       this.line = line;
@@ -139,6 +170,24 @@ public final class Ropes {
   public static double cost(ServerPlayer player) {
     var grip = GRIPS.get(player);
     if (grip == null || grip.carry != null) return 0;
+    var state = grip.rider;
+    if (state.mode == Mode.PICKS) return grip.picks.cost(player);
+    if (state.mode == Mode.TETHER) {
+      var tether = ClimbingGear.worn(player);
+      return tether.isEmpty()
+          ? 0
+          : -2.5 * ClimbingGearEvent.rate(player, ClimbingGearEvent.Action.TETHER_RECOVERY, tether);
+    }
+    if (state.stopped) return -1.25;
+    if (state.riding()) {
+      if (state.braking)
+        return state.mode == Mode.TROLLEY
+            ? 2
+                * ClimbingGearEvent.rate(
+                    player, ClimbingGearEvent.Action.TROLLEY_BRAKE, grip.device)
+            : 2;
+      return .5;
+    }
     return grip.climbing ? 3 : 1.5;
   }
 
@@ -212,16 +261,16 @@ public final class Ropes {
       if (grip == null) return;
       grip.heard = player.tickCount;
       grip.keys = input.keys();
+      grip.traversal.receive(grip.keys);
+      if (grip.rider.waitForNeutral)
+        RopeControl.receive(
+            grip.rider, grip.keys, StaminaReserve.get(player).hasAvailableStamina());
       if ((input.keys() & RopeNetwork.JUMP) != 0
           && grip.carry == null
+          && !grip.rider.clipped()
           && !flying(player)
           && !grounded(player)) {
-        Ledges.hookJump(player);
-        Vec3 push =
-            StaminaApi.trySpend(player, 25, 10)
-                ? player.getLookAngle().scale(.38).add(0, .38, 0)
-                : Vec3.ZERO;
-        release(player, grip.velocity.add(push));
+        detach(player, grip, true);
       }
       return;
     }
@@ -239,6 +288,45 @@ public final class Ropes {
       }
       return;
     }
+    var action = input.action();
+    if (action == Action.TIE || action == Action.DROP || action == Action.PAY_OUT) {
+      if (grip != null
+          && grip.rider.mode == Mode.HAND
+          && grip.carry != null
+          && grip.loose()
+          && grip.line.id.equals(input.id())
+          && grip.line.revision == input.revision()
+          && grip.index == input.index()
+          && !player.isUsingItem()) carryAction(player, grip, input);
+      return;
+    }
+    if (action == Action.PICKS) {
+      beginPicks(player, grip);
+      return;
+    }
+    if (grip != null
+        && grip.picks != null
+        && action == Action.USE
+        && player.getMainHandItem().is(RopeItems.ANCHOR.get())) {
+      placePiton(player, grip);
+      return;
+    }
+    boolean gear =
+        action == Action.CUT
+            || action == Action.PLACE_STOPPER
+            || action == Action.REMOVE_STOPPER
+            || action == Action.MOUNT
+            || action == Action.TAP
+            || action == Action.CLIP;
+    if (grip != null && grip.rider.mode != Mode.HAND && !gear && action != Action.TRANSFER) {
+      if (action == Action.USE && grip.rider.mode == Mode.PICKS) {
+        grip.rider.resolve(
+            true, false, grip.pin != null && !ClimbingGear.worn(player).isEmpty(), false);
+        grip.picks = null;
+        if (grip.rider.mode == Mode.FALL) release(player, grip.velocity);
+      }
+      return;
+    }
     boolean transfer = input.action() == Action.TRANSFER;
     if (transfer && (grip == null || grip.carry != null || flying(player))) return;
     boolean use = input.action() == Action.USE || transfer;
@@ -253,7 +341,7 @@ public final class Ropes {
             && player.onGround()
             && grounded(player);
     boolean extend = grip != null && !use && grip.carry == null && stack.is(RopeItems.ROPE.get());
-    if (grip != null && !extend && !transfer) {
+    if (grip != null && !extend && !transfer && !gear) {
       if (use) release(player, grip.velocity);
       else if (stack.is(RopeItems.ANCHOR.get()) || stack.is(RopeItems.RING.get())) {
         install(player, grip, stack);
@@ -269,7 +357,7 @@ public final class Ropes {
       }
       return;
     }
-    if ((!extend && !transfer && !Ledges.availableForRope(player))
+    if ((!extend && !transfer && !(gear && grip != null) && !Ledges.availableForRope(player))
         || Ledges.hanging(player)
         || Hooks.anchored(player)
         || player.isUsingItem()) return;
@@ -279,7 +367,7 @@ public final class Ropes {
       return;
     }
     if (line == null) {
-      if (transfer || !input.id().equals(RopeNetwork.NONE) || !use) return;
+      if (gear || transfer || !input.id().equals(RopeNetwork.NONE) || !use) return;
       boolean rope = feeding;
       if (!rope && !stack.is(RopeItems.ANCHOR.get())) return;
       var s = support(player, rope ? RopeLine.Kind.KNOT : RopeLine.Kind.ANCHOR);
@@ -307,11 +395,26 @@ public final class Ropes {
         || !close(player, point)) return;
     if (!player.serverLevel().mayInteract(player, BlockPos.containing(point))) return;
     int node = (int) Math.round(input.index());
+    if (gear) {
+      if (input.hand() != InteractionHand.MAIN_HAND || !visible(player, point)) return;
+      gearAction(player, input, grip, line, node, point, stack);
+      return;
+    }
     var base = line.supports.get(0);
     boolean atBase =
         base != null
             && (node == 0 || !use && base.kind() == RopeLine.Kind.ANCHOR && input.index() <= 1.5);
     int tip = looseTip(line, node, point);
+    if (grip == null
+        && (!use || feeding)
+        && stack.is(RopeItems.ROPE.get())
+        && input.hand() == InteractionHand.MAIN_HAND
+        && FixedSpan.at(line, node) != null) {
+      if (occupied(line)) hint(player, "occupied");
+      else if (!flying(player) && player.onGround() && grounded(player))
+        start(player, line, input.hand(), use ? Operation.LOOSEN : Operation.TIGHTEN, node != 0);
+      return;
+    }
     if (extend || use && feeding && !atBase && tip >= 0) {
       if (tip < 0) hint(player, "tip");
       else start(player, line, input.hand(), tip == 0 ? Operation.HEAD : Operation.TAIL);
@@ -342,15 +445,16 @@ public final class Ropes {
           && line == grip.line
           && !RopeTarget.separated(line.supports.navigableKeySet(), grip.index, input.index()))
         return;
+      double range = transfer ? RopeTarget.CATCH_RANGE : RopeTarget.catchRange(player);
       double gripAt =
           tip >= 0
-                  && RopeTarget.reachable(player, line.at(tip))
+                  && RopeTarget.reachable(player, line.at(tip), range)
                   && !RopeTarget.separated(line.supports.navigableKeySet(), input.index(), tip)
               ? tip
               : input.index();
       Vec3 target = line.at(gripAt);
-      if (!RopeTarget.reachable(player, point)
-          || !RopeTarget.reachable(player, target)
+      if (!RopeTarget.reachable(player, point, range)
+          || !RopeTarget.reachable(player, target, range)
           || !visible(player, target)) {
         hint(player, "closer");
         return;
@@ -367,6 +471,237 @@ public final class Ropes {
       player.setSprinting(false);
       sendHold(player, true);
     }
+  }
+
+  private static void detach(ServerPlayer p, Grip grip, boolean jump) {
+    if (jump) Ledges.hookJump(p);
+    var push =
+        jump && StaminaApi.trySpend(p, 25, 10)
+            ? p.getLookAngle().scale(.38).add(0, .38, 0)
+            : Vec3.ZERO;
+    release(p, grip.velocity.add(push));
+  }
+
+  static Vec3 waist(Player p, Vec3 feet) {
+    return feet.add(0, p.getBbHeight() * .53, 0);
+  }
+
+  private static void beginPicks(ServerPlayer p, Grip g) {
+    if (g == null ? !Ledges.available(p) : g.rider.mode != Mode.TETHER || g.pin == null) return;
+    if (!StaminaReserve.get(p).hasAvailableStamina()
+        || Ledges.hanging(p)
+        || Hooks.anchored(p)
+        || p.isUsingItem()) return;
+    PickClimb picks = PickClimb.begin(p, trace(p, p.blockInteractionRange()));
+    if (picks == null) return;
+    if (g == null) g = new Grip(new RopeLine(RopeNetwork.NONE), 0);
+    g.picks = picks;
+    g.rider.reset(Mode.PICKS);
+    g.lastFeet = p.position();
+    GRIPS.put(p, g);
+    Hooks.recallFree(p);
+    p.setSprinting(false);
+    sendHold(p, true);
+  }
+
+  private static boolean validPin(Grip g) {
+    var s = g.line.supports.get((int) g.index);
+    return s != null && s.kind() == RopeLine.Kind.ANCHOR && s.pin().equals(g.pin);
+  }
+
+  private static void placePiton(ServerPlayer p, Grip g) {
+    var s = support(p, RopeLine.Kind.ANCHOR);
+    if (s == null
+        || s.pin().distanceTo(waist(p, p.position())) > TETHER_LENGTH
+        || !g.picks.intact(p)
+        || !StaminaReserve.get(p).hasAvailableStamina()
+        || !PitonBlock.place(p.serverLevel(), s)) return;
+    var line = new RopeLine(s);
+    var routes = RopeRoutes.get(p.serverLevel());
+    routes.lines.put(line.id, line);
+    routes.setDirty();
+    p.getMainHandItem().consume(1, p);
+    g.picks.pitonPlaced();
+    p.serverLevel().playSound(null, s.block(), SoundEvents.CHAIN_PLACE, SoundSource.BLOCKS, .7f, 1);
+  }
+
+  private static void gearAction(
+      ServerPlayer p, Input input, Grip g, RopeLine line, int node, Vec3 point, ItemStack stack) {
+    var level = p.serverLevel();
+    var routes = RopeRoutes.get(level);
+    if (input.action() == Action.CUT) {
+      if (!stack.is(Items.SHEARS) || line.units() == 0 || !p.mayBuild()) return;
+      cut(level, routes, line, input.index());
+      stack.hurtAndBreak(1, p, Player.getSlotForHand(input.hand()));
+      level.playSound(
+          null, BlockPos.containing(point), SoundEvents.SHEEP_SHEAR, SoundSource.PLAYERS, 1, 1);
+      return;
+    }
+    if (input.action() == Action.PLACE_STOPPER || input.action() == Action.REMOVE_STOPPER) {
+      if (!p.mayBuild()
+          || line.units() == 0
+          || !close(p, line.at(node))
+          || !visible(p, line.at(node))
+          || !level.mayInteract(p, BlockPos.containing(line.at(node)))) return;
+      if (input.action() == Action.PLACE_STOPPER) {
+        if (!RopeItems.stopper(stack)
+            || line.supports.containsKey(node)
+            || line.stoppers.containsKey(node)) return;
+        if (!StaminaApi.trySpend(p, 20, 10)) {
+          hint(p, "tired");
+          return;
+        }
+        line.stoppers.put(
+            node,
+            stack.is(RopeItems.COPPER_STOPPER.get())
+                ? RopeLine.Stopper.COPPER
+                : RopeLine.Stopper.IRON);
+        stack.consume(1, p);
+      } else {
+        var removed = line.stoppers.remove(node);
+        if (removed == null) return;
+        boolean loaded = false;
+        for (var holder : level.players()) {
+          var grip = GRIPS.get(holder);
+          if (grip == null || grip.line != line || grip.index != node || !grip.rider.stopped)
+            continue;
+          loaded = true;
+          grip.rider.stopped = false;
+          grip.rider.crossing = 0;
+        }
+        if (!loaded && !p.isCreative())
+          p.getInventory().placeItemBackInInventory(new ItemStack(RopeItems.stopper(removed)));
+      }
+      line.revision++;
+      routes.setDirty();
+      level.playSound(
+          null, BlockPos.containing(point), SoundEvents.CHAIN_PLACE, SoundSource.BLOCKS, .7f, 1);
+      return;
+    }
+    if (!RopeTarget.reachable(p, point)) return;
+    if (input.action() == Action.CLIP) {
+      var s = line.supports.get(node);
+      if (s == null
+          || s.kind() != RopeLine.Kind.ANCHOR
+          || ClimbingGear.worn(p).isEmpty()
+          || s.pin().distanceTo(waist(p, p.position())) > TETHER_LENGTH) return;
+      if (g == null) {
+        g = new Grip(line, node);
+        g.rider.reset(Mode.TETHER);
+        g.lastFeet = p.position();
+        GRIPS.put(p, g);
+      } else if (g.picks == null) return;
+      g.pin = s.pin();
+      g.line = line;
+      g.index = node;
+      sendHold(p, true);
+      return;
+    }
+    boolean ready = StaminaReserve.get(p).hasAvailableStamina();
+    if (input.action() == Action.MOUNT) {
+      if (!ClimbingGear.ridingTool(stack)
+          || line.units() == 0
+          || !ready
+          || flying(p)
+          || g != null && g.rider.mode != Mode.HAND) return;
+      var rider = new Grip(line, input.index());
+      rider.rider.reset(ClimbingGear.wrench(stack) ? Mode.WRENCH : Mode.TROLLEY);
+      rider.device = stack;
+      rider.lastFeet = p.position();
+      GRIPS.put(p, rider);
+      Hooks.recallFree(p);
+      p.setSprinting(false);
+      sendHold(p, true);
+      return;
+    }
+    if (input.action() != Action.TAP
+        || g == null
+        || g.line != line
+        || !g.rider.clipped()
+        || !ready
+        || line.units() == 0
+        || stack.is(Items.SHEARS)) return;
+    if (g.rider.stopped
+        && Math.abs(input.index() - g.index) > .55
+        && !RopeTarget.separated(line.stoppers.keySet(), g.index, input.index())
+        && !RopeTarget.separated(line.supports.keySet(), g.index, input.index())) {
+      double from = g.index;
+      g.index =
+          RopeControl.pass(p, g.rider, line, (int) g.index, Double.compare(input.index(), g.index));
+      ClimbingGear.wear(p, g.device, Trolley.wear(from, g.index));
+    } else {
+      g.rider.reset(Mode.HAND);
+      g.device = null;
+      g.pin = null;
+      g.traversal.waitForNeutral();
+      g.keys = 0;
+    }
+    sendHold(p, true);
+  }
+
+  private static boolean prepareGear(ServerPlayer p, Grip g, List<RopeLine.Load> loads) {
+    var state = g.rider;
+    if (RopeControl.release(state, g.keys)) {
+      detach(p, g, state.releaseKey == RopeNetwork.HOLD_JUMP);
+      return false;
+    }
+    boolean ready = StaminaReserve.get(p).hasAvailableStamina();
+    ItemStack worn = g.attached() ? ClimbingGear.worn(p) : ItemStack.EMPTY;
+    boolean intact =
+        g.picks != null ? g.picks.intact(p) : !state.riding() || ClimbingGear.retained(p, g.device);
+    state.resolve(ready, intact, !worn.isEmpty(), g.stopper());
+    if (state.mode == Mode.PICKS) {
+      boolean canClimb =
+          RopeItems.pick(p.getMainHandItem()) && g.picks.stroke().facesWall(p.getYRot());
+      g.pickStep = g.picks.move(p, g.keys, g.pin, canClimb);
+      if (g.picks.intact(p)) {
+        if (canClimb && (pressed(g, RopeNetwork.IN) || pressed(g, RopeNetwork.FORWARD))) {
+          GRIPS.remove(p);
+          if (Ledges.fromHook(p, g.picks.ledge(p))) {
+            sendHold(p, false);
+            return false;
+          }
+          GRIPS.put(p, g);
+        }
+        return false;
+      }
+      state.resolve(ready, false, !worn.isEmpty(), false);
+    }
+    if (state.mode == Mode.HAND) return true;
+    if (state.riding()) {
+      double from = g.index;
+      if (!state.stopped)
+        g.index = Trolley.advance(state, g.line, from, g.keys, p.getLookAngle(), p.getYRot());
+      if (state.stopped) {
+        state.speed = 0;
+        state.braking = false;
+        int direction = RopeControl.passage(state, g.keys, ready);
+        if (direction != 0)
+          g.index =
+              RopeControl.pass(
+                  p, state, g.line, (int) g.index, Trolley.sign(g.line, (int) g.index, direction));
+      }
+      if (state.mode == Mode.TROLLEY) {
+        boolean working = ClimbingGear.wear(p, g.device, Trolley.wear(from, g.index));
+        state.resolve(
+            StaminaReserve.get(p).hasAvailableStamina(), working, !worn.isEmpty(), g.stopper());
+      }
+    }
+    if (state.mode == Mode.TETHER) {
+      g.picks = null;
+      g.device = null;
+      if (pressed(g, RopeNetwork.OUT))
+        state.lowering = Math.min(TETHER_LENGTH - 1.55, state.lowering + .035);
+      if (state.exhaustionHang && !grounded(p) && !ClimbingGear.wear(p, worn, .05))
+        state.reset(Mode.FALL);
+      else TetherResume.remember(p, g.line, g.index, g.pin != null, state);
+    }
+    if (state.mode == Mode.FALL) {
+      release(p, g.velocity);
+      return false;
+    }
+    loads.add(new RopeLine.Load(g.index, new Vec3(0, -.06, 0)));
+    return false;
   }
 
   private static boolean visible(ServerPlayer p, Vec3 point) {
@@ -421,11 +756,82 @@ public final class Ropes {
     p.displayClientMessage(Component.translatable("endurance.rope.hint." + reason), true);
   }
 
+  private static void carryAction(ServerPlayer player, Grip grip, Input input) {
+    var line = grip.line;
+    var level = player.serverLevel();
+    var routes = RopeRoutes.get(level);
+    if (routes.lines.get(line.id) != line || player.getInventory().selected != input.keys()) return;
+    var stack = player.getMainHandItem();
+    if (input.action() == Action.DROP) {
+      release(player, grip.velocity);
+      return;
+    }
+    if (!player.mayBuild()
+        || WORK.values().stream().anyMatch(w -> w.line == line)
+        || GRIPS.values().stream().anyMatch(g -> g != grip && g.line == line)) {
+      hint(player, "occupied");
+      return;
+    }
+    int end = (int) grip.index;
+    var terrain = new RopeTerrain(level);
+    if (input.action() == Action.PAY_OUT) {
+      if (flying(player)
+          || !player.onGround()
+          || !grounded(player)
+          || !stack.is(RopeItems.ROPE.get())
+          || line.units() >= RopeLine.LIMIT
+          || !level.mayInteract(player, BlockPos.containing(line.at(end)))) return;
+      Vec3 hand = player.position().add(reach(player));
+      if (hand.distanceTo(grip.carry.pivot()) < grip.carry.length() - .35) return;
+      RopeExtension.add(line, end, terrain);
+      if (end != 0) grip.index = line.end();
+      grip.carry = carry(player, grip);
+      stack.consume(1, player);
+      routes.setDirty();
+      sendHold(player, true);
+      return;
+    }
+    var target = support(player, RopeLine.Kind.KNOT);
+    if (target == null) {
+      hint(player, "support");
+      return;
+    }
+    // Placing an iron eye creates a zero-length route for targeting and clipping.
+    // Consume only that placeholder, and only after the new tie has succeeded.
+    RopeLine empty = null;
+    for (var route : routes.lines.values()) {
+      for (var other : route.supports.values()) {
+        if (other.pin().distanceToSqr(target.pin()) >= .09) continue;
+        if (route.units() != 0
+            || !target.equals(other)
+            || occupied(route)
+            || WORK.values().stream().anyMatch(w -> w.line == route)) {
+          hint(player, "taken");
+          return;
+        }
+        empty = route;
+      }
+    }
+    var result = FixedSpan.tie(line, end, target, terrain);
+    if (result != FixedSpan.Result.TIED) {
+      hint(player, result.name().toLowerCase(java.util.Locale.ROOT));
+      return;
+    }
+    if (empty != null) {
+      routes.lines.remove(empty.id);
+      broadcast(level, empty, false);
+    }
+    routes.setDirty();
+    release(player, grip.velocity);
+    hint(player, "tied");
+    level.playSound(null, target.block(), SoundEvents.CHAIN_PLACE, SoundSource.BLOCKS, .7f, 1);
+  }
+
   private static void install(ServerPlayer player, Grip grip, ItemStack stack) {
     grip.windup = -1;
     var line = grip.line;
     int index = (int) Math.round(grip.index);
-    if (line.supports.containsKey(index)) {
+    if (line.supports.containsKey(index) || line.stoppers.containsKey(index)) {
       hint(player, "fixed");
       return;
     }
@@ -478,14 +884,22 @@ public final class Ropes {
 
   private static void start(
       ServerPlayer player, RopeLine line, InteractionHand hand, Operation action) {
+    start(player, line, hand, action, false);
+  }
+
+  private static void start(
+      ServerPlayer player, RopeLine line, InteractionHand hand, Operation action, boolean farEnd) {
     if (WORK.values().stream()
         .anyMatch(
             w ->
                 w.line == line
-                    && (action == Operation.REEL
+                    && (action.adjustment()
+                        || w.action.adjustment()
+                        || action == Operation.REEL
                         || w.action == Operation.REEL
                         || w.action == action))) return;
     var work = new Work(line, hand, action, player);
+    work.farEnd = farEnd;
     if (operate(player, work)) WORK.put(player, work);
   }
 
@@ -503,6 +917,29 @@ public final class Ropes {
         || player.isSpectator()
         || work.action != Operation.REEL && player.getItemInHand(work.hand) != work.stack)
       return false;
+    if (work.action.adjustment()) {
+      int end = work.farEnd ? line.end() : 0;
+      var span = FixedSpan.at(line, end);
+      if (span == null
+          || line.revision != work.revision
+          || occupied(line)
+          || !work.stack.is(RopeItems.ROPE.get())
+          || !player.onGround()
+          || !grounded(player)
+          || flying(player)
+          || !close(player, line.at(end))
+          || !level.mayInteract(player, line.supports.get(end).block())) return false;
+      var result = span.adjust(line, work.action == Operation.LOOSEN, new RopeTerrain(level));
+      work.revision = line.revision;
+      routes.setDirty();
+      if (result == FixedSpan.Result.RETURNED) give(player);
+      else if (result == FixedSpan.Result.ADDED) work.stack.consume(1, player);
+      else {
+        hint(player, result.name().toLowerCase(java.util.Locale.ROOT));
+        return false;
+      }
+      return true;
+    }
     boolean atTip = work.action == Operation.HEAD || work.action == Operation.TAIL;
     int index = work.action == Operation.TAIL ? line.end() : 0;
     var base = line.supports.get(0);
@@ -578,6 +1015,7 @@ public final class Ropes {
 
   private static void removeSupport(
       ServerLevel level, RopeRoutes routes, RopeLine line, int index) {
+    line.loosen(index);
     var s = line.supports.remove(index);
     if (s == null) return;
     if (s.kind() == RopeLine.Kind.RING || s.kind() == RopeLine.Kind.LEGACY_ANCHOR)
@@ -593,8 +1031,16 @@ public final class Ropes {
     routes.lines.remove(line.id);
     for (var p : level.players()) {
       var g = GRIPS.get(p);
-      if (g != null && g.line == line) release(p, g.velocity);
+      if (g != null && g.line == line) {
+        if (g.picks != null) g.unclipPicks();
+        else release(p, g.velocity);
+      }
     }
+    for (var index : line.stoppers.keySet())
+      Block.popResource(
+          level,
+          BlockPos.containing(line.at(index)),
+          new ItemStack(RopeItems.stopper(line.stoppers.get(index))));
     for (int i = 1; i < line.end(); i += 2)
       Block.popResource(
           level, BlockPos.containing(line.points.get(i)), new ItemStack(RopeItems.ROPE.get()));
@@ -602,8 +1048,10 @@ public final class Ropes {
   }
 
   private static void sendHold(ServerPlayer p, boolean held) {
-    if (p.connection == null || !p.connection.hasChannel(RopeNetwork.Hold.TYPE)) return;
     var grip = GRIPS.get(p);
+    if (grip == null || grip.rider.mode != Mode.TETHER) TetherResume.clear(p);
+    if (p.connection == null || !p.connection.hasChannel(RopeNetwork.Hold.TYPE)) return;
+    var worn = grip != null && grip.attached() ? ClimbingGear.worn(p) : ItemStack.EMPTY;
     PacketDistributor.sendToPlayersTrackingEntityAndSelf(
         p,
         new RopeNetwork.Hold(
@@ -613,6 +1061,18 @@ public final class Ropes {
             p.position(),
             grip == null ? RopeNetwork.NONE : grip.line.id,
             grip == null ? 0 : grip.index,
+            grip == null ? Mode.HAND : grip.rider.mode,
+            !worn.isEmpty(),
+            // A stopper arrests the trolley, but only a tether can support a hands-free pose.
+            grip != null && grip.rider.stopped && !worn.isEmpty(),
+            worn.is(RopeItems.REINFORCED_TETHER.get()),
+            grip != null
+                && grip.device != null
+                && grip.device.is(RopeItems.REINFORCED_TROLLEY.get()),
+            grip == null ? 0 : grip.rider.releasing,
+            grip == null ? 0 : grip.rider.crossing,
+            grip == null ? null : grip.pin,
+            grip == null || grip.picks == null ? null : grip.picks.stroke(),
             grip == null ? null : grip.carry));
   }
 
@@ -626,12 +1086,33 @@ public final class Ropes {
 
   @SubscribeEvent
   public static void leave(PlayerEvent.PlayerLoggedOutEvent event) {
-    GRIPS.remove(event.getEntity());
+    var g = GRIPS.remove(event.getEntity());
+    if (event.getEntity() instanceof ServerPlayer p && g != null && g.rider.mode == Mode.TETHER)
+      TetherResume.remember(p, g.line, g.index, g.pin != null, g.rider);
     WORK.remove(event.getEntity());
   }
 
   @SubscribeEvent
+  public static void login(PlayerEvent.PlayerLoggedInEvent event) {
+    if (!(event.getEntity() instanceof ServerPlayer p)) return;
+    var tag = TetherResume.take(p);
+    if (tag == null || !Ledges.available(p)) return;
+    var line = RopeRoutes.get(p.serverLevel()).lines.get(tag.getUUID("line"));
+    if (!TetherResume.matches(line, tag)) return;
+    double index = tag.getDouble("index");
+    if (line.at(index).distanceTo(waist(p, p.position())) > TETHER_LENGTH + .25) return;
+    var g = new Grip(line, index);
+    g.rider.reset(Mode.TETHER);
+    g.rider.exhaustionHang = tag.getBoolean("under_load");
+    g.rider.lowering = Math.clamp(tag.getDouble("lowering"), 0, TETHER_LENGTH - 1.55);
+    g.lastFeet = p.position();
+    if (tag.getBoolean("fixed")) g.pin = line.at(index);
+    GRIPS.put(p, g);
+  }
+
+  @SubscribeEvent
   public static void change(PlayerEvent.PlayerChangedDimensionEvent event) {
+    if (event.getEntity() instanceof ServerPlayer p) TetherResume.clear(p);
     GRIPS.remove(event.getEntity());
     WORK.remove(event.getEntity());
   }
@@ -639,6 +1120,7 @@ public final class Ropes {
   @SubscribeEvent
   public static void death(LivingDeathEvent event) {
     if (event.getEntity() instanceof ServerPlayer p) {
+      TetherResume.clear(p);
       release(p, Vec3.ZERO);
       WORK.remove(p);
     }
@@ -661,7 +1143,8 @@ public final class Ropes {
                                 e.getValue().block(),
                                 e.getValue().face()))
                     .toList()
-                : List.of());
+                : List.of(),
+            visible ? Map.copyOf(line.stoppers) : Map.of());
     for (var player : level.players()) {
       if (near(line, player)
           && player.connection != null
@@ -682,6 +1165,9 @@ public final class Ropes {
     var routes = RopeRoutes.get(level);
     if (routes.lines.isEmpty() && GRIPS.isEmpty() && WORK.isEmpty()) return;
     for (var player : level.players()) {
+      var grip = GRIPS.get(player);
+      if (grip != null && grip.picks != null && grip.pin == null)
+        prepare(player, grip, new ArrayList<>());
       var work = WORK.get(player);
       if (work != null && player.tickCount >= work.next) {
         if (player.tickCount - work.heard > 5 || !operate(player, work)) WORK.remove(player);
@@ -750,10 +1236,18 @@ public final class Ropes {
     if (p.tickCount - g.heard > 5) g.keys = 0;
     var line = g.line;
     boolean grounded = grounded(p);
-    boolean reel = pressed(g, RopeNetwork.IN) || pressed(g, RopeNetwork.OUT);
-    if (!flight && (!grounded || reel) && !StaminaReserve.get(p).hasAvailableStamina()) {
-      release(p, g.velocity);
-      return;
+    boolean reel = g.traversal.reeling(g.keys);
+    if (g.pin != null && (!validPin(g) || ClimbingGear.worn(p).isEmpty())) {
+      if (g.picks == null) {
+        release(p, g.velocity);
+        return;
+      }
+      g.unclipPicks();
+    }
+    if (g.rider.mode != Mode.HAND
+        || !flight && (!grounded || reel) && !StaminaReserve.get(p).hasAvailableStamina()) {
+      g.carry = null;
+      if (!prepareGear(p, g, loads)) return;
     }
     Vec3 hand = p.position().add(reach(p));
     boolean walking = flight || !reel && (grounded || g.carry != null && g.carry.slack(hand));
@@ -763,6 +1257,7 @@ public final class Ropes {
       if (grounded
           && !flight
           && g.index == line.end()
+          && line.stoppers.isEmpty()
           && line.supports.size() == 1
           && line.supports.containsKey(0)) gatherSlack(p, g, hand);
       loads.add(new RopeLine.Load(Math.round(g.index), Vec3.ZERO, hand));
@@ -830,7 +1325,7 @@ public final class Ropes {
     return new RopeCarry(pivot, Math.max(0, length - used));
   }
 
-  // Reserve the main hand for the tool and keep the rope clear of the camera.
+  // Only a loose end carried on foot belongs at the offhand.
   static Vec3 reach(Player player) {
     double side = player.getMainArm() == net.minecraft.world.entity.HumanoidArm.RIGHT ? 1 : -1;
     return new Vec3(
@@ -845,7 +1340,23 @@ public final class Ropes {
     if (g == null) return;
     Vec3 old = p.position();
     var line = g.line;
-    Vec3 aim = line.at(g.index).subtract(reach(p));
+    Vec3 aim;
+    if (g.rider.mode == Mode.PICKS) aim = old.add(g.pickStep);
+    else if (g.rider.mode == Mode.TETHER && g.pin != null && grounded(p)) aim = old;
+    else if (g.rider.mode == Mode.TETHER)
+      aim =
+          (g.pin == null ? line.at(g.index) : g.pin)
+              .subtract(0, p.getBbHeight() * .53 + 1.55 + g.rider.lowering, 0);
+    else {
+      Vec3 tangent =
+          line.at(Math.min(line.end(), g.index + .5))
+              .subtract(line.at(Math.max(0, g.index - .5)))
+              .normalize();
+      var reach =
+          RiderState.suspension(
+              g.rider.mode, tangent, p.getBbWidth(), p.getBbHeight(), p.getYRot());
+      aim = line.at(g.index).subtract(reach);
+    }
     // Only a discontinuity in the player's own travel indicates a teleport.
     // A transient error in the solver must not sever an otherwise valid grip.
     if (old.distanceToSqr(g.lastFeet) > 36) {
@@ -863,9 +1374,13 @@ public final class Ropes {
       g.velocity = p.position().subtract(g.lastFeet);
     } else {
       Vec3 step = aim.subtract(old);
-      Vec3 movement = step.scale(Math.min(1, .4 / Math.max(.001, step.length())));
+      Vec3 movement =
+          step.scale(Math.min(1, (g.rider.riding() ? .7 : .4) / Math.max(.001, step.length())));
       Vec3 actual = collide(p, movement);
-      if (pressed(g, RopeNetwork.OUT) && movement.y < -.01 && actual.y > movement.y + .001) {
+      if (g.rider.mode == Mode.HAND
+          && pressed(g, RopeNetwork.OUT)
+          && movement.y < -.01
+          && actual.y > movement.y + .001) {
         // The hand can already be over the edge while the heels still catch the lip.
         Vec3 toward = line.at(g.index).subtract(old).multiply(1, 0, 1);
         Vec3 edge = toward.scale(Math.min(1, p.getBbWidth() / Math.max(.001, toward.length())));

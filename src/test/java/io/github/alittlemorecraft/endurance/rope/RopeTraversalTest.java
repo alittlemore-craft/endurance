@@ -10,6 +10,7 @@ final class RopeTraversalTest {
   private RopeTraversalTest() {}
 
   static void verify() {
+    handoff();
     for (int direction : new int[] {-1, 1}) {
       bridge(direction);
       slope(direction);
@@ -30,6 +31,37 @@ final class RopeTraversalTest {
             < 2,
         "Wrong branch just above a moving low point");
     target();
+  }
+
+  private static void handoff() {
+    var vertical = shape(false, new Vec3(0, .5, 0), Vec3.ZERO, new Vec3(0, -.5, 0));
+    var bridge = shape(true, new Vec3(.5, 0, 0), Vec3.ZERO, new Vec3(-.5, 0, 0));
+    for (int keys :
+        new int[] {
+          RopeNetwork.IN, RopeNetwork.OUT, RopeNetwork.RIGHT, RopeNetwork.IN | RopeNetwork.RIGHT
+        }) {
+      var line = (keys & RopeNetwork.RIGHT) == 0 ? vertical : bridge;
+      var travel = new RopeTraversal();
+      travel.waitForNeutral();
+      for (int input : new int[] {0, keys, keys}) {
+        if (input != 0) travel.receive(input);
+        var step = travel.move(line, 1, input, 0, false);
+        check(
+            !travel.reeling(input)
+                && step.index() == 1
+                && !step.climbing()
+                && step.swing().lengthSqr() == 0,
+            "Held input moved a new hand grip before neutral MOVE: " + keys);
+      }
+      travel.receive(0);
+      travel.receive(keys);
+      var resumed = travel.move(line, 1, keys, 0, false);
+      check(
+          keys == RopeNetwork.RIGHT
+              ? resumed.swing().lengthSqr() > .99
+              : travel.reeling(keys) && resumed.index() != 1,
+          "Neutral MOVE did not restore control: " + keys);
+    }
   }
 
   private static RopeLine shape(boolean both, Vec3... points) {

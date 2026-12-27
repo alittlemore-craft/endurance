@@ -19,7 +19,7 @@ import net.neoforged.neoforge.registries.RegisterEvent;
 
 @EventBusSubscriber(modid = EnduranceMod.MOD_ID)
 public final class StaminaProgression {
-  static final int BONUS = 250;
+  static final int BONUS = 500;
   private static final ResourceLocation VITALITY = StaminaReserve.id("vitality");
   // Only the rank survives death. The ordinary reserve keeps its existing respawn rules.
   private static final AttachmentType<Integer> LEVEL =
