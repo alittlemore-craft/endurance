@@ -28,6 +28,23 @@ persistent registry IDs stable.
 Protect the GitHub Actions `release` environment so only the main branch can use
 it. The draft workflow uses the scoped GitHub Actions token.
 
+## Optional release screenshot
+
+Choose one README screenshot that shows a change in this version. For motion,
+record the action and its result in a short clip for the gallery. Link the
+scene from the English and Russian [illustrated changelog](https://alittlemore-craft.github.io/docs/en/mods/endurance/changelog/).
+
+To show the screenshot above the GitHub notes, add
+`publishing/release-covers/<mod_version>.txt` with the exact version from
+`gradle.properties`. Give the filename in `media/` and plain English alt text
+on one line. For example, see [0.6.0](publishing/release-covers/0.6.0.txt).
+
+Run `make release-bundle` after building the JAR. Check the screenshot and
+version link in `build/release/notes.md` and in the draft. The image URL
+uses the checked commit. Without a matching file the bundle keeps the
+original changelog text alone. Modrinth and CurseForge use the published
+GitHub notes.
+
 ## Modrinth setup
 
 Set `PUBLISH` to `false` in the `modrinth` environment during setup.

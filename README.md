@@ -4,7 +4,11 @@ Endurance lets you climb a cliff with a pick in each hand, rig a zipline for the
 
 | Hanging from a rope | Riding a zipline |
 | --- | --- |
-| ![A climber gripping a vertical rope above snow-covered firs](media/rope-ascent.png) | ![A rider crossing the gap on a trolley suspended from a sloping rope](media/zipline.png) |
+| ![A climber reaches up a vertical rope between snow-capped cliffs](media/ascent.webp) | ![A rider grips the trolley as it rolls down the line](media/trolley.webp) |
+
+[Climbing and gliding gallery](https://alittlemore-craft.github.io/docs/en/mods/endurance/gallery/) · [Illustrated updates](https://alittlemore-craft.github.io/docs/en/mods/endurance/changelog/)
+
+Hover over a climbing rope in your inventory and hold **W** to see [how to rig a line](https://alittlemore-craft.github.io/docs/en/mods/endurance/#climbing-ropes) in Ponder.
 
 ## Features
 
@@ -14,16 +18,16 @@ Endurance lets you climb a cliff with a pick in each hand, rig a zipline for the
 
 | Hanging from a safety tether | Climbing an ice wall |
 | --- | --- |
-| ![A climber resting hands-free with a short tether running from the belt to a ring on the rope](media/safety-tether.png) | ![A climber planting a pick in the ice above the trees](media/ice-climb.png) |
+| ![A tether takes the weight of a climber hanging hands-free](media/sling.webp) | ![Climbing picks on an ice wall](media/picks.webp) |
 
 - 🤝 **Ledges and rescue.** Catch a ledge mid-fall, shimmy around corners or leap to the next handhold. A teammate above you can spend their own stamina to pull you up.
 - 🪝 **Grappling hooks.** Chains bend around corners as you swing. Five hook materials and three enchantments change reach and handling. A soft grip saves stamina, while a stabilizing grip steadies you for mining with your free hand.
 - 🪂 **Paragliders.** All three gliders slow a fall and carry your banner pattern. Woven and reinforced wings turn more easily and gain altitude over fires and campfires.
 - ⚡ **Stamina.** Sprinting, swimming, climbing and gliding draw on the same reserve. A chime warns of exhaustion while you hang or glide. Elixirs restore stamina, add a temporary reserve or permanently raise your limit.
 
-| Grappling beneath a floating island | Gliding between islands |
+| Swinging from a hook | Flying a patterned paraglider |
 | --- | --- |
-| ![A climber suspended from a hook beneath a stone overhang](https://raw.githubusercontent.com/alittlemore-craft/docs/main/tools/docs/src/assets/endurance/grappling-under-an-island.jpg) | ![A paraglider above a lava flow between floating islands](https://raw.githubusercontent.com/alittlemore-craft/docs/main/tools/docs/src/assets/endurance/gliding-between-islands.jpg) |
+| ![A climber swings from a grappling hook](media/grappling.webp) | ![A paraglider with a banner design on its wings](media/gliding.webp) |
 
 ## Integrations
 
@@ -44,7 +48,7 @@ Endurance lets you climb a cliff with a pick in each hand, rig a zipline for the
 
 **Minecraft 1.21.1 · NeoForge 21.1.248 · Java 21 · Client and server**
 
-[Player guide](https://alittlemore-craft.github.io/docs/en/mods/endurance/) · [Gallery](https://alittlemore-craft.github.io/docs/en/mods/endurance/gallery/) · [Stamina settings](https://alittlemore-craft.github.io/docs/en/mods/endurance/configuration/) · [Integrations](https://alittlemore-craft.github.io/docs/en/mods/endurance/integrations/) · [Changelog](CHANGELOG.md)
+[Player guide](https://alittlemore-craft.github.io/docs/en/mods/endurance/) · [Stamina settings](https://alittlemore-craft.github.io/docs/en/mods/endurance/configuration/) · [Integrations](https://alittlemore-craft.github.io/docs/en/mods/endurance/integrations/) · [Changelog](CHANGELOG.md)
 
 ## Credits
 
